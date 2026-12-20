@@ -1,0 +1,1284 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pulse Bench · Scope simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:6vh auto;padding:0 5%;max-width:1000px;background:#10171f;color:#eef5fa;font:16px system-ui}header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between}small,label,p{color:#aec1cf}small{letter-spacing:2px}h1{margin:6px 0 18px}button,input,dialog{font:inherit;border:1px solid #415262;border-radius:8px;padding:12px 18px;color:inherit;background:#1b2835}button{cursor:pointer}button:hover{border-color:#62e4c9}button:disabled{opacity:.45;cursor:default}button.on{background:#67e3cd;color:#10282a;font-weight:650}section{margin:22px 0;background:#17232f;padding:5%;border-radius:16px}input{width:100%;display:block;margin-top:8px;background:#10171f}label{flex:1;min-width:155px}svg{width:100%;background:#0b141d;border-radius:10px;margin-top:20px}b,output{color:#6ee8cf}dialog{color:white;max-width:92%}dialog::backdrop{background:#000a}#state{color:#ffc579}
+</style>
+<style>
+#hold,#endRun,#mark{border:none;font-weight:700;color:#0b1c28}
+#hold{background:#ffd34e}#hold.resume{background:#67e3cd}
+#hold:before,#endRun:before{content:"";display:inline-block;vertical-align:-1px;margin-right:8px}
+#hold:before{width:4px;height:13px;border:solid currentColor;border-width:0 4px;box-sizing:content-box}
+#hold.resume:before{width:0;height:0;border:7px solid transparent;border-left:11px solid currentColor;border-right:0}
+#endRun:before{width:11px;height:11px;background:currentColor;border-radius:1px}
+#mark{background:#55baff}
+#stop,#endRun{background:#af3945;color:white;border:none;font-weight:bold}#stop:disabled{opacity:.5}
+#state{font-size:1.15em}#live{min-height:24px}button:disabled{cursor:default}section{margin:16px 0;padding:4%}#msg{color:#ffd490}
+</style>
+<div id=bootMsg style="background:#ffe3a8;color:#222;padding:14px">Interactive controls have not loaded. Download this HTML file and open it in Chrome with JavaScript enabled.</div><style>
+body{margin:24px auto 60px}header{border-bottom:1px solid #304655;margin-bottom:14px}header small{color:#6de1cd}header h1:before{content:"";display:inline-block;width:34px;height:20px;margin-right:12px;background:#67e3cd;clip-path:polygon(0 84%,20% 84%,20% 0,80% 0,80% 84%,100% 84%,100% 100%,70% 100%,70% 16%,30% 16%,30% 100%,0 100%)}#quick{background:linear-gradient(115deg,#133538,#182c3f);border:1px solid #326063;padding:22px;border-radius:12px;margin:15px 0}#quick h2{margin:0}#quick p{line-height:1.5}#quick svg{height:60px;margin:0;background:none}#faultPad{padding:12px;background:#0d1823;border-radius:10px;margin:10px 0}#faultPad button{border-color:#ff8794;color:#ffb2b9}#faultPad b{margin-right:auto}#condition{padding:10px;background:#102131;color:#eee;font:inherit;border-radius:6px}#tour{font-size:14px;line-height:1.6;color:#b3cbd8;margin:15px 0}summary{cursor:pointer}#linkState{font-size:14px}.row button{padding:10px 14px}#rpm{font-size:1.4em}#scopeLed{display:inline-block;width:12px;height:12px;border-radius:50%;background:#67e3cd;box-shadow:0 0 13px #67e3cd;margin-right:10px}body.review #tour,body.review #quick,body.review #tour+.row,#quick:not([hidden])+#job,#harness:has(#quick:not([hidden])) #trail{display:none}
+</style><header><div><small>OFFLINE SIMULATOR　 /　 V0.8.2</small><h1>Pulse Bench</h1></div><output id=linkState>Connecting…</output></header><div id=desk><main>
+<nav><button id=plan>Test Plan</button><button id=gen class=on>Signal Generator</button><button id=wire>Harness Integrity</button></nav><details id=tour><summary>Presenter guide　·　All signals and results are simulated</summary>
+<p><b>Harness Integrity</b>　Start the live demo. Add a marker, inject a short fault, then stop and replay. Try New test for the complete vehicle and signal check flow.</p>
+<p><b>Signal Generator</b>　Start at 2,500 Hz, then stop and change the duty cycle. The speed calculation assumes one pulse per revolution.</p>
+<p><b>Test Plan</b>　Choose the turbo example. Try 0.75 Ω, run a clean harness check and stop after a few seconds. Return to the plan, use the result, then run the five-second speed simulation. Enter 150000 RPM. Use Back to show correction history.</p></details>
+<div class=row><strong id=state>Output unknown</strong><button id=stop>Stop output</button><b id=timer></b></div>
+<div id=live>Waiting for timer registers</div><div id=msg role=alert></div>
+<section id=panel>
+<div class=row><label>Frequency (Hz)<input id=f type=number min=1 max=100000 step=1 value=2500 required></label><label>Duty cycle (%)<input id=d type=number min=1 max=99 step=1 value=50 required></label><button id=start class=on disabled>Start output</button></div>
+<p>Whole Hz from 1 to 100,000 · Whole percent from 1 to 99 · Stop before editing.</p>
+<svg viewBox="0 0 720 160" aria-label="Calculated waveform"><defs><pattern id=grid width=40 height=20 patternUnits=userSpaceOnUse><path d="M40 0H0V20" fill=none stroke="#284052"/></pattern></defs><rect width="100%" height="100%" fill="url(#grid)"/><path id=wave stroke="#67e3cd" stroke-width=3 fill=none /></svg>
+<p id=stats></p><div class=row><i id=scopeLed></i><b id=rpm></b> at one pulse per revolution</div><div id=genRoute hidden><p id=genHint></p><button id=genNext class=on disabled>Next →</button></div>
+</section>
+<style>
+nav{margin-bottom:16px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:18px 0}.metrics div{background:#10171f;padding:14px;border-radius:9px;color:#b9cbdb}.metrics b{display:block;font-size:1.45em}progress{width:100%;accent-color:#67e3cd}#result{font-weight:700}#log{max-height:220px;overflow:auto;font:14px monospace;white-space:pre-wrap}
+</style>
+<section hidden id=harness>
+<style>
+[hidden]{display:none!important}
+body{margin:3vh auto;max-width:1150px;padding:0 4%;font-variant-numeric:tabular-nums}
+body[data-tone=red]{background:#680f20}
+body[data-tone=amber]{background:#392910}
+body[data-tone=green]{background:#082921}
+#harness{border:3px solid #2d4251;padding:2.6%}
+[data-tone=red] #harness{border-color:#ff6773;background:#481622}
+[data-tone=green] #harness{border-color:#50dbad}
+[data-tone=amber] #harness{border-color:#ffbd52;background:#332714}
+#alarm{font-size:clamp(24px,4vw,48px);line-height:1.1;font-weight:800;margin:14px 0}
+[data-tone=red] #alarm{color:#ffadb4}
+[data-tone=green] #alarm{color:#73e9c0}
+[data-tone=amber] #alarm{color:#ffd17b}
+@media(prefers-reduced-motion:no-preference){[data-tone=red] #harness{animation:ring 2s ease-in-out infinite alternate}@keyframes ring{to{box-shadow:0 0 0 6px #ff78837d}}}
+#result{margin:8px 0 18px;color:#cfe0e9;font-size:18px}
+#bar{display:block;width:100%;height:52px;touch-action:none;cursor:crosshair;border-radius:6px;margin:12px 0 0}
+#axis{margin-top:3px}#inspect{min-height:23px;font-size:.94rem;color:#f4d4a5;margin:6px 0}
+#harness button,select{font-size:14px;padding:10px 13px}
+select{background:#10202b;border:1px solid #486172;border-radius:7px;color:white}
+#harness .row{gap:8px;margin:8px 0}
+#harness .metrics{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+#harness label{min-width:0;flex:none;font-size:14px}
+
+#marks input{margin:0;padding:8px;flex:1;min-width:100px}
+#legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.83rem}
+#legend span:before{content:'● ';color:var(--c)}
+#harness small{letter-spacing:1px}
+#report tbody tr.sel{outline:1px solid #60d6c4;outline-offset:-1px}
+body.review nav,body.review header+nav+.row,body.review #live,body.review #msg,body.review #test,body.review #mark,body.review #hardware,body.review #stop,body.review #harness~p,body.review #harness~small{display:none}
+body.review header{margin-bottom:12px}
+body:fullscreen{max-width:none;overflow:auto}
+</style>
+<div class=row><small id=source>DEMO · PA8 → PE11 · UP TO 5 MIN</small>
+<button id=full>Full screen</button><button id=sound>Sound off</button><button id=openCSV>Load CSV</button>
+<input type=file id=pick hidden accept=".csv"><button id=back hidden>Exit replay</button></div>
+<style>
+#identity{margin:12px 0;border:1px solid #415868;border-radius:10px;padding:12px}
+#identity summary{cursor:pointer;color:#a7e5dc}#fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px;margin-top:16px}
+#fields input{padding:9px}#fields label:last-child{grid-column:1/-1}
+#signals{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px}
+#signals div{flex:1;min-width:200px;padding:14px;background:#10171f;border-radius:9px}
+#signals b{display:block;font-size:1.2em;margin-top:6px}
+#pretext{color:#c3d8e6}#pending{color:#ffd390}
+#launch{width:510px;max-width:93vw}#launch p{line-height:1.5}#launch button{margin:4px}
+#paper{display:none}body:not(.review) #measurement:has(#pdf:disabled) #pdfHint{display:none}
+@media print{
+ @page{size:auto;margin:14mm}
+ html,body{background:white!important;color:#172435!important;font:10pt Arial;margin:0;padding:0;max-width:none;overflow:visible!important}
+ body>*:not(#paper){display:none!important}
+ #paper{display:block!important}#paper h1{font-size:24pt;margin:0 0 5mm}#paper h2{font-size:14pt;break-after:avoid;margin:6mm 0 2mm}
+ #paper p{color:#22384b;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;margin:1mm 0}
+ #paper table{border-collapse:collapse;width:100%;font:9pt Arial}
+ #paper th,#paper td{border-bottom:1px solid #bbc7cf;text-align:left;padding:5px;overflow-wrap:anywhere}
+ #paper tr{break-inside:avoid}#paper canvas{display:block;width:100%;height:10mm}
+ #paper thead{display:table-header-group}#paper .block{break-inside:avoid}
+}
+</style>
+<style>
+#trail{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 22px}
+#trail span{padding:10px 4px;color:#a7bac8;border-top:3px solid #374a59;font-size:14px}
+#trail .here{border-color:#67e3cd;color:#67e3cd;font-weight:700}
+#jobGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+#jobGrid label{font-size:15px}
+#jobGrid input,#jobGrid textarea{padding:10px 12px;font:inherit;width:100%;display:block;margin-top:6px;color:white;background:#0c161f;border:1px solid #465968;border-radius:7px}
+#fields label:nth-child(3),#jobGrid label:last-child,#jobGrid label:nth-child(3){grid-column:1/-1}
+#jobGrid [aria-invalid=true]{outline:2px solid #ff937c}
+#jobGrid label:has([aria-invalid=true]){color:#ffb194}
+#jobGrid input:focus,#jobGrid textarea:focus{outline:2px solid #67e3cd}
+#jobGrid input::placeholder,#jobGrid textarea::placeholder{color:#889eae}
+#jobGrid textarea{resize:vertical}
+#jobGrid small{display:block;letter-spacing:0;margin-top:4px}
+#job h2,#probePage h2{margin:0 0 6px}
+#job p,#probePage p{line-height:1.45;margin:6px 0 14px}
+#isolate,#routeBox{padding:15px 18px;border-left:4px solid #ecb86e;background:#101921;margin:18px 0}
+#isolate p,#routeBox p{margin:6px 0 0}
+#isolate strong{color:#ffcf91}
+#probeTitle{font-size:clamp(23px,4vw,38px);margin:24px 0 6px}
+#routeBox{border-color:#67e3cd;overflow-wrap:anywhere}
+#job .row,#probePage .row{justify-content:space-between}
+#probePage #pretext{color:#ffc376}
+body.review #trail,body.review #job,body.review #probePage{display:none}
+@media(max-width:600px){#jobGrid{grid-template-columns:1fr}#trail span{font-size:12px}}
+</style>
+<div id=trail><span>1 · Vehicle &amp; circuit</span><span>2 · Signal check</span><span>3 · Harness test</span></div>
+<div id=quick><h2>Find an intermittent connection</h2><svg viewBox="0 0 640 60"><path d="M90 30H550" stroke="#5e8b9f" stroke-width="2"/><path d="M90 30H550" stroke="#63e5ce" stroke-width="4" stroke-dasharray="12 25"><animate attributeName="stroke-dashoffset" from="37" to="0" dur="0.9s" repeatCount="indefinite"/></path><g fill="#73ead8" font-size="19" font-weight="bold"><text x="0" y="36">D6 TX</text><text x="568" y="36">D5 RX</text></g></svg>
+<p>Send 1,000 frames per second through a virtual harness. Introduce a break and watch the timeline capture it.</p><button type=button class=on id=quickGo>Start live demo →</button> <button id=walk>Guided demo · 13 s</button> <button type=button id=manualDemo>Show full setup</button></div>
+<form id=job autocomplete=off novalidate>
+<h2>Vehicle &amp; circuit</h2>
+<p>All eight fields are required. These details appear in the CSV and PDF report.</p>
+<div id=jobGrid></div>
+<div id=isolate><strong>Connect both ends of the isolated wire</strong>
+<p>Disconnect both ends from power, ground, modules and sensors. Verify the wire is unpowered. Connect D6 (PA8) to the start point and D5 (PE11) to the end point.</p>
+<p>3.3 V bench prototype only. Use a loose jumper or fully isolated wire. Never connect these pins to vehicle voltage.</p></div>
+<p id=validation role=alert tabindex=-1 style="color:#ffb194" hidden></p><div class=row><button type=button id=resetJob>Clear fields</button><button type=button id=lastJob hidden>View last recording</button><button type=button id=goCheck class=on>Next · Signal check →</button></div>
+</form>
+<div id=probePage hidden>
+<h2>Verify the signal path</h2>
+<p>Check that the leads match the endpoints below. The board sends 500 test frames in about half a second. This check leaves any previous recording intact.</p>
+<div id=routeBox><b id=circuitName></b><p id=routeA></p><p id=routeB></p></div>
+<div id=simSlot><label>Simulated connection　<select id=condition><option value=2>Connected</option><option value=3>Open circuit</option><option value=4>Intermittent</option></select></label></div>
+<div id=probeTitle role=status>Ready to check</div>
+<p id=probeDetail></p><p id=pretext></p>
+<div class=row><button id=editJob>← Vehicle &amp; circuit</button><button id=probeBtn class=on>Check signal</button><button id=recordBtn class=on hidden>Start harness test →</button></div>
+</div>
+<div id=ready hidden><h2>Ready to record</h2><p id=readyPath></p><p id=readyCheck></p>
+<p>Stop when ready. A clean run passes at any duration with at least one matched frame. For final validation, run the full five minutes. Pause stops PA8 and freezes the timer. Movement during a pause is unmonitored. Keep this tab visible.</p>
+<div class=row><button id=recheck>← Signal check</button><button class=on id=begin>Start</button></div></div>
+<div id=measurement hidden>
+<details id=identity><summary>Recording details</summary>
+<div id=fields></div><p>Use circuit notes only. Entries stay in this tab and your exports. Save before refreshing.</p>
+<button id=clearInfo hidden>Clear fields</button></details>
+<div id=signals><div><small id=instantLabel>CURRENT SIGNAL</small><b id=instant>Idle</b></div><div><small>OVERALL TEST</small><b id=overall>Ready</b></div></div>
+
+<output id=pending></output>
+<div id=alarm>Ready</div><div id=result></div>
+<div id=faultPad hidden><div class=row><b id=wireLabel>Connected</b><button onclick="demoFault(80)">80 ms glitch</button><button onclick="demoFault(900)">900 ms break</button><button id=restoreWire>Disconnect wire</button></div></div>
+<div class=row><button id=hold hidden>Pause</button><button id=endRun hidden>Stop</button><button class=on id=test disabled>New test</button><button id=mark disabled>Mark · Space</button><button id=save disabled>Save CSV</button><button id=pdf disabled title="Choose Save as PDF in Destination">Save PDF…</button><button id=replay disabled>Replay test</button></div>
+<button class=on id=returnPlan hidden>Return to Test Plan →</button><div id=legend><span style="--c:#49dfaf">Matched</span><span style="--c:#ff4054">Missing</span><span style="--c:#ffab38">Corrupt</span><span style="--c:#ca90ff">Sequence</span><span style="--c:#55baff">Marker</span><span style="--c:#718392">Untested</span></div>
+<canvas id=bar tabindex=0 aria-label="Timeline. During replay drag to seek or use arrow keys."></canvas>
+<div id=axis></div><div id=inspect></div>
+<div class=row id=player hidden>
+<button id=prev>Previous fault</button><button id=play class=on>Play</button><button id=next>Next fault</button>
+</div>
+<div id=marks></div>
+<div class=metrics>
+<div>Sent<b id=sent>—</b></div><div>Matched<b id=good>—</b></div><div>Missing<b id=missing>—</b></div><div>Corrupt<b id=bad>—</b></div><div>Duplicate<b id=duplicate>—</b></div><div>Out of order<b id=order>—</b></div>
+</div>
+<p id=note></p><style>
+#report{font-variant-numeric:tabular-nums;border-top:1px solid #354859;margin:22px 0;padding-top:20px}
+#report h2{margin:6px 0}#report p{font-size:.92rem;line-height:1.5}
+#axis{display:flex;justify-content:space-between;color:#b2ccdc;font-size:.8rem;margin-top:6px}
+#report table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:.91rem}
+#report td,#report th{padding:11px 8px;border-bottom:1px solid #314354}
+#report th{color:#aec1cf}#report tbody tr{cursor:pointer}#report tbody tr:hover,#report tr.sel{background:#2b4050}
+#report td:first-child,#report th:first-child{text-align:left}
+#report td button{padding:3px 9px;color:#74e5cf}
+#detail{color:#ffbc9e;min-height:1.5em}#note{color:#ffcf91}
+</style>
+<button id=retry hidden>Retry log</button>
+<div id=report hidden>
+<small>DIAGNOSTIC SUMMARY</small>
+<h2 id=diagnosis></h2><p id=summary></p>
+<p id=detail aria-live=polite></p>
+<div style="overflow:auto;max-height:370px"><table>
+<thead><tr><th>Event</th><th>Detected</th><th>Affected</th><th>Missing</th><th>Corrupt</th><th>Dup.</th><th>Order</th></tr></thead>
+<tbody id=episodes></tbody><tfoot id=totals></tfoot></table></div>
+<div id=pages hidden><button id=earlier>Earlier</button> <span id=rangeText></span> <button id=later>Later</button></div><p>Time from test start to the first failed frame. Consecutive failed frames form one event. Affected time counts 1 ms per frame. Electrical contact may change within a frame. The bar uses nominal 1 ms slots and widens brief faults to 3 pixels. Markers estimate browser keypress times.</p>
+</div>
+
+<div id=hardware><p>Connect only a short jumper or isolated, unpowered wire. Keep this tab visible. Each new test clears the previous log. Save before restarting or powering down.</p>
+<p>1,000 frames/s nominal · 32 bits per frame. A brief break can escape detection during low bits or between samples.</p>
+</div></div></section>
+<style>
+#steps{padding:4%;overflow-wrap:anywhere}#steps h2{margin:10px 0;font-size:26px}#steps .hint{color:#ffce85}#steps .card{border:1px solid #304456;border-radius:12px;padding:16px;background:#101a24;margin:14px 0}#steps .gridp{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}#steps .shot{display:block;width:100%;max-height:320px;object-fit:contain;cursor:zoom-in;background:#09111b;border-radius:9px}#steps .copy{white-space:pre-wrap;line-height:1.6}#steps .meter{height:4px;background:#405568;margin:16px 0}#steps .meter div{height:100%;background:#65dfcb}#steps button{font-size:14px}#steps details{margin-top:18px}#steps summary{cursor:pointer;color:#abd2e0}#steps label{display:block}#steps .bad{color:#ff97a4}#pz{width:96vw;height:95vh}#pzbox{overflow:auto;height:calc(100% - 70px);margin-top:10px}#pzimg{display:block;margin:auto}#paper .record{break-inside:avoid}
+</style>
+<section hidden id=steps><div class=row><small id=pmode style="flex:1"></small><button id=popen>Open plan</button><input style="display:none" id=pfile type=file accept=".json,application/json"></div><div id=pview></div><div id=perr role=alert class=hint></div></section>
+<dialog id=pz><div class=row><button id=pfit>Fit</button><button id=pminus>−</button><button id=pplus>+</button><button id=pclose>Close ×</button></div><div id=pzbox><img id=pzimg alt="Plan reference"></div></dialog>
+
+<small>SIMULATED DATA　 /　 NO HARDWARE CONNECTED</small>
+<dialog id=ask><h3>Stop output and switch tabs?</h3><button id=yes class=on>Yes, stop</button> <button id=no>No, stay here</button></dialog>
+<dialog id=launch>
+<h2 id=checkTitle></h2><p id=checkDetails></p><p id=warning></p>
+<button id=proceed class=on>Start recording</button>
+<button id=discard>Discard and start</button><button id=cancelLaunch>Cancel</button>
+</dialog>
+</main><aside id=rig>
+<div class=instrument>
+<div class=strip><h2>Oscilloscope</h2><span id=acq></span><button id=freeze>Hold trace</button></div>
+<div class=channels><strong>CH 1　D6 · Transmit</strong><strong>CH 2　D5 · Return</strong></div>
+<canvas id=scopePlot aria-label="Simulated transmitted and returned voltage against time"></canvas>
+<div id=pwmTools class=strip hidden style="margin:10px 0"><button id=motion>Switch to triggered</button><span id=motionInfo style="font-size:12px;color:#aec1cf"></span></div><div class=strip id=read><span id=scale></span><span id=frameNum></span></div>
+</div>
+<div class=instrument>
+<div class=strip><h2>Harness connection</h2><span id=contact></span></div>
+<div id=contacts></div>
+<p id=explain></p>
+<div class=strip id=shots><button data-ms=80>80 ms glitch</button><button data-ms=900>900 ms break</button></div>
+</div>
+<div id=lesson></div>
+<details><summary>How to read the traces</summary><p>Compare the two channels vertically. Each grid division is 1 V high. The harness sends one 32-bit frame every millisecond. A flat return models a pulled-low input. An intermittent contact can lose an entire frame or just part of it.</p><p>The scope redraws selected frames. Replay reconstructs examples from recorded outcomes. Edge shapes, failure patterns and voltages are illustrative. Signal Generator shows a hypothetical second probe across the same wire.</p></details>
+</aside></div>
+<style>
+body,body[data-tone]{max-width:1660px;margin:0 auto;padding:0 2.4% 40px;background:#0b121a;font-size:14px;color:#e7f0fa}
+header{padding:18px 0 15px;margin-bottom:20px}header h1{font-size:26px;margin:0}header>div{display:flex;align-items:center;gap:20px;flex-direction:row-reverse}header small{font-size:11px}
+#desk{display:grid;grid-template-columns:1.22fr 1fr;gap:22px;align-items:start}
+main,aside{min-width:0}aside{position:sticky;top:12px;display:grid;gap:14px}
+#rig .instrument,section,#harness{border-radius:14px;background:#15212d;border:1px solid #304452;padding:18px;margin:0}
+#harness{margin:12px 0;border-width:2px}section{margin:12px 0}
+#rig .strip,.channels{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rig h2{font-size:17px;margin:0 auto 0 0}
+#rig button,main button,#harness button,.row button{padding:9px 12px;font-size:13px}
+#rig .channels{margin:16px 0 9px;color:#ffd164;font-size:13px;gap:22px}
+.channels strong+strong{color:#58d7ff}
+#scopePlot{display:block;width:100%;height:clamp(200px,30vh,350px);background:#080f17;border-radius:8px}
+#read,#acq,#contact{font:12px ui-monospace,Consolas,monospace;color:#8fe6d1}
+#read{justify-content:space-between;margin-top:10px;color:#adc4da}
+#contacts{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:15px}
+#contacts button{color:var(--t);font-weight:650;padding:12px 2px}
+#contacts button[aria-pressed=true]{background:color-mix(in srgb,var(--t) 13%,#0a141c);border-color:var(--t);box-shadow:inset 0 0 0 1px var(--t)}
+#contacts svg{display:block;height:27px;margin:0 auto 6px;background:none}
+#shots button{flex:1}
+#lesson{padding:13px 15px;background:#112b31;border-left:3px solid #67e3cd;line-height:1.5;border-radius:5px}
+#rig details{color:#aec1cf;font-size:13px;line-height:1.5}
+#rig p{line-height:1.5;margin:12px 0}
+#quick{margin:18px 0 0;background:#10212b;padding:22px}#quick button{margin:6px 4px 0 0}
+#faultPad,#simSlot{display:none!important}
+#alarm{font-size:clamp(24px,2.5vw,38px)}#result{font-size:15px}
+#harness .metrics{grid-template-columns:repeat(3,1fr)}.metrics div{padding:10px}.metrics b{font-size:19px}
+#tour{margin:10px 0;font-size:13px}#state{font-size:14px}nav{gap:8px;margin-bottom:10px}#live{min-height:0}
+#harness .row{margin:5px 0}#trail{margin:14px 0}#bar{height:40px}
+#rig button:focus-visible{outline:2px solid white}
+@media(max-width:950px){#desk{grid-template-columns:1fr}aside{position:static}header small{display:none}#rig{margin-top:0}#desk{gap:8px}#scopePlot{height:230px}}
+@media(max-width:550px){#rig .instrument,#harness,#quick{padding:10px}header h1{font-size:20px}#linkState{font-size:11px}#harness .metrics{grid-template-columns:repeat(2,1fr)}#rig button,main button{padding:8px;font-size:12px}nav{gap:4px}#contacts{gap:4px}#rig .channels{font-size:11px;gap:10px}}
+</style>
+<article id=paper></article>
+<script>
+const bench={gen:1,id:0,mode:0,phase:0,hits:0,start:0,n:0,pwm:0,session:0,wire:0,until:0,clock:64000000,period:25600,high:12800};
+const raw=new Uint8Array(300000);
+function tickBoard(t){
+ const b=bench;
+ if(b.phase===1){
+ while(b.probes<Math.min(500,t-b.start)){
+ const k=contactFault(b.wire,(b.probes++)+800);if(!k)b.hits++;if(k===1)b.lows++
+ }
+ if(b.probes===500){b.phase=b.hits===500?2:b.lows===500?3:4;b.id=0;b.gen++}
+ }
+ if(b.mode!==1)return;
+ const n=Math.min(guided?13000:300000,t-b.start);
+ while(b.n<n){
+ if(guided){if(b.n===3000)choose(4);if(b.n===6500)choose(2);if(b.n===7000)choose(3);if(b.n===10000)choose(2)}
+ const i=b.n++,k=i<b.until?(i===b.edge||i===b.until-1?2:1):contactFault(b.wire,i);
+ raw[i]=5*((i+1)%51)+k;
+ if(k&&k!==b.tail)b.used++;
+ b.tail=k;
+ if(k===1)b.miss++;if(k===2)b.bad++
+ }
+ if(b.n===300000||guided&&b.n===13000){guided=false;b.mode=2;b.id=0;b.gen++}
+}
+async function virtualBoard(url,opt={}){
+ const b=bench,t=Math.floor(performance.now());
+ if(url.endsWith('.bin')){
+ const pos=+url.slice(2,-4)*4000,out=new Uint8Array(4004);
+ new DataView(out.buffer).setUint32(0,b.session,true);out.set(raw.subarray(pos,pos+4000),4);return new Response(out)
+ }
+ tickBoard(t);
+ const [op,,,id,hz,duty]=String(opt.body||'').split(',');
+ if(op==='S'){burstEnd=0;b.period=Math.round(b.clock/hz);b.high=Math.max(1,Math.round(b.period*duty/100));b.start=t;b.id=+id;b.pwm=1;b.phase=0;b.gen++}
+ if(op==='P'){b.start=t;b.id=+id;b.phase=1;b.probes=b.hits=b.lows=0;b.gen++}
+ if(op==='T'){
+ Object.assign(b,{session:++b.gen,start:t,n:0,mode:1,phase:0,id:+id,miss:0,bad:0,tail:0,used:0,until:0,wire:+el('condition').value})
+ }
+ if(op==='A'&&b.mode===1){b.mode=4;b.gen++}
+ if(op==='R'&&b.mode===4){b.mode=1;b.start=t-b.n;b.gen++}
+ if(op==='X'||op==='F'){guided=false;
+ if(b.mode===1||b.mode===4)b.mode=op==='F'&&b.n?2:3;
+ if(b.phase===1)b.phase=5;
+ b.id=0;b.pwm=0;b.gen++
+ }
+ let m=b.miss||0,c=b.bad||0;
+ return new Response([t,b.clock,0,b.period-1,b.high,b.pwm,b.id,b.gen,0,b.pwm||b.phase===1?t-b.start:b.n,b.mode,b.session,b.n,b.n-m-c,m,c,0,0,b.used||0,0,b.n,b.phase,b.hits,b.tail||0].join(','))
+}
+function demoFault(n){
+ tickBoard(Math.floor(performance.now()));
+ if(bench.mode!==1)return;
+ bench.edge=bench.n;bench.until=bench.n+n;update()
+}
+function sampleJob(){
+ ['123456','DEMO-01','Turbo speed sensor','X017','7','Y415','32','Intermittent signal check'].forEach((v,i)=>draft[i].value=v)
+}
+function demoUI(){
+ let running=bench.mode===1;
+ el('faultPad').hidden=review||!running;
+ el('quick').hidden=review||manualMode||planWire||!!data?.on||stage!==1;
+ el('restoreWire').textContent=bench.wire===2?'Disconnect wire':'Reconnect wire';
+ el('wireLabel').textContent=bench.wire===3?'Open circuit':bench.wire===4?'Intermittent':'Connected';
+ el('rpm').textContent=(+f.value*60).toLocaleString('en-US')+' RPM';
+ el('scopeLed').style.opacity=bench.pwm?1:.35;
+ el('returnPlan').hidden=!planWire||review||!data?.mode||data.mode!==2||el('save').disabled;
+}
+let planWire=false,manualMode=false;
+
+const offline=false;
+const el=id=>document.getElementById(id),f=el('f'),d=el('d');
+const token=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+let data=null,armed=false,busy=false,stopping=false,switchWhenOff=false;
+function draw(){
+ const on=data&&data.pwm,valid=f.checkValidity()&&d.checkValidity();
+ f.disabled=d.disabled=!!data?.on||busy&&armed;
+ el('start').disabled=!!data?.on||!valid||!data||armed||stopping||data.clk!==64000000;
+ const hz=on?data.hz:+f.value,pct=on?data.pct:+d.value;
+ el('wave').setAttribute('d',on||valid?'M0 130'+[0,1,2].map(i=>' V30 H'+(240*i+2.4*pct)+' V130 H'+240*(i+1)).join(''):'');
+ el('stats').textContent=on||valid?(on?'Timer':'Preview')+' · Period '+(1e6/hz).toFixed(2)+' µs · High '+(1e4*pct/hz).toFixed(2)+' µs':'Check the two input ranges.';
+}
+let target, audio, previous=0, sessionKey='', activeTab='gen';
+const fields=['sent','good','missing','bad','duplicate','order'];
+const kinds=['','Missing','Corrupt','Duplicate','Out of order'];
+function tab(name){
+ activeTab=name;el('stop').hidden=name==='wire';document.body.dataset.tone='';if(name==='wire')stageTo(review||[1,4].includes(data?.mode)?3:1);
+ for(const [id,panel] of [['gen','panel'],['plan','steps'],['wire','harness']]){
+   el(panel).hidden=id!==name;el(id).classList.toggle('on',id===name);
+ }
+}
+function beep(){
+ if(!audio)return;
+ const o=audio.createOscillator(),g=audio.createGain();
+ o.frequency.value=880;g.gain.value=.07;o.connect(g);g.connect(audio.destination);
+ o.start();o.stop(audio.currentTime+.14);
+}
+el('sound').onclick=()=>{
+ if(audio){audio.close();audio=null;el('sound').textContent='Sound off'}
+ else {audio=new AudioContext();audio.resume();beep();el('sound').textContent='Sound on'}
+};
+function verdict(x){
+ const faults=x.sent-x.good;
+ if(x.mode===4)return 'Paused';
+ if(!x.mode)return 'Ready';
+ if(x.mode===3)return faults?'FAIL':'Incomplete · interrupted';
+ if(x.mode===1)return faults?'Running · faults detected':'Running';
+ return faults?'FAIL':!x.sent||x.overflow?'Incomplete':'PASS';
+}
+const bar=el('bar'),now=()=>performance.now(),clip=(x,m,M)=>Math.max(m,Math.min(M,x));
+let review=false,playing=false,at=0,last=0,redUntil=0,markers=[],liveMarkers=[],stamp=0;
+let serial=0,stored=null,pending=false,version='';
+const seconds=ms=>(ms/1000).toFixed(3)+' s',num=n=>n.toLocaleString('en-US');
+function lengthMs(){return Math.max(1,review?stored.x.sent:[1,4].includes(data?.mode)||!data?.sent?(guided?13000:Math.max(15000,Math.ceil((data?.sent||0)/15000)*15000)):data.sent)}
+function position(){return review?at:data?.sent||0}
+function timeline(){
+ if(activeTab!=='wire'||!bar.clientWidth)return;
+ const width=bar.width=bar.clientWidth,h=bar.height=52,g=bar.getContext('2d'),w=lengthMs();
+ const px=t=>t*width/w;
+ const x=review?stored.x:data;
+ function band(a,b,color,min=0){
+ if(a>=w||b<=0||b<=a)return;
+ const lo=clip(px(a),0,width-min),hi=clip(px(b),0,width);
+ g.fillStyle=color;g.fillRect(lo,0,Math.max(min,hi-lo),h)
+ }
+ band(0,lengthMs(),'#374857');
+ const verified=stored?.x.sent||0;
+ band(0,x?.sent||0,'#657285');
+ band(0,verified,'#36bc93');
+ for(const [,first,n,type] of stored?.rows||[]){
+ band(first-1,first-1+n,['','#ff4054','#ffab38','#ca90ff','#ca90ff'][type],3)
+ }
+ for(const m of markers){
+ const p=px(m.t);g.fillStyle='#55baff';g.fillRect(p-2,0,4,h);g.fillRect(p-6,0,12,9)
+ }
+ g.fillStyle='white';g.fillRect(px(position())-1,0,2,h);
+ el('axis').innerHTML=[0,.25,.5,.75,1].map(k=>'<span>'+seconds(k*w)+'</span>').join('');
+}
+window.addEventListener('resize',timeline);
+function point(e){
+ const w=lengthMs(),rect=bar.getBoundingClientRect();
+ const t=clip((e.clientX-rect.left)*w/rect.width,0,lengthMs());
+ const r=stored?.rows.find(([,a,n])=>t>=Math.min(a-1,lengthMs()-3*w/rect.width)&&t<a-1+Math.max(n,3*w/rect.width));
+ const m=markers.find(m=>Math.abs(m.t-t)<6*w/rect.width);
+ el('inspect').textContent=(r?kinds[r[3]]+' · '+seconds(r[4])+' · '+r[2]+' ms':seconds(t))+(m?' · '+m.label:'');
+ return t
+}
+bar.onpointermove=e=>{const t=point(e);if(review&&bar.hasPointerCapture(e.pointerId))seek(t)};
+bar.onpointerdown=e=>{if(review){bar.setPointerCapture(e.pointerId);seek(point(e))}};
+bar.onkeydown=e=>{if(review&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();seek(at+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?1000:1))}};
+el('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{el('note').textContent='Use F11 for full screen.'}};
+document.onfullscreenchange=()=>{el('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen';timeline()};
+function showMarks(){
+ const box=el('marks');box.replaceChildren();
+ markers.forEach((m,i)=>{
+ const row=document.createElement('div'),b=document.createElement('button'),input=document.createElement('input');
+ row.className='row';b.textContent='⚑ '+seconds(m.t);b.onclick=()=>jump(m.t);input.value=m.label;input.maxLength=90;
+ input.oninput=()=>{m.label=input.value;changed()};row.append(b,input);box.append(row)
+ })
+}
+function mark(){
+ if(!review&&(!armed||data?.mode!==1))return;
+ const t=review?Math.round(at):Math.round(data.sent+now()-stamp);
+ markers.push({t:clip(t,0,lengthMs()),label:'Marker '+(markers.length+1)});showMarks();timeline()
+}
+el('mark').onclick=mark;
+document.addEventListener('keydown',e=>{
+ if(e.code!=='Space'||e.repeat||activeTab!=='wire'||el('ask').open||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+ if(!review&&armed&&data?.mode===1&&!['stop','hold','endRun'].includes(e.target.id)){e.preventDefault();mark()}
+});
+function display(x,live=false){
+ status7(x,live);
+ const faults=x.sent-x.good,done=!live&&(!review||at>=stored.x.sent),hot=now()<redUntil;
+ const valid=stored&&stored.x.sent===x.sent;
+ const tail=stored?.rows.at(-1);
+ const lost=review?faults>0&&stored.rows.some(([,a,n])=>x.sent>=a&&x.sent<a+n):valid&&tail&&tail[1]+tail[2]-1===x.sent;
+ let tone='',msg='Ready';
+ if(x.mode){
+ if(done){tone=faults?'red':verdict(x)==='PASS'?'green':'';msg=faults?('FAIL · FAULT DETECTED'):verdict(x)==='PASS'?'PASS':'INCOMPLETE · No faults observed'}
+ else if(lost||hot){tone='red';msg='FAULT DETECTED'}
+ else if(faults){tone='amber';msg=review||valid?'FAULT LOGGED · SIGNAL RESTORED':'FAULT LOGGED · CHECKING'}
+ else if(x.sent){tone='green';msg='CIRCUIT OK'}
+ else msg=review?'Replay ready':'Starting…'
+ }
+ document.body.dataset.tone=tone;el('alarm').textContent=msg;
+ el('result').textContent=(review?'REPLAY':verdict(x))+' · '+seconds(review?at:x.ms)+' · '+num(faults)+' affected'+(faults&&tail&&!review?' · Last logged run '+seconds(tail[4]):'');
+ for(const k of fields)el(k).textContent=num(x[k]);
+ timeline()
+}
+let firstShown=0;
+el('earlier').onclick=()=>report(Math.max(0,firstShown-100));
+el('later').onclick=()=>report(firstShown+100);
+function report(start=0){
+ firstShown=start;
+
+ const {list,x}=stored,body=el('episodes'),total=x.sent-x.good;
+ el('report').hidden=false;el('diagnosis').textContent=(total?'FAIL · Fault detected':verdict(x))+' · '+seconds(x.ms);
+ el('summary').textContent=(x.overflow?'Timing uncertain · ':'')+list.length+' events logged · '+num(total)+' ms affected · '+(x.sent?(100*x.good/x.sent).toFixed(2)+'% matched':'No data')+(list.length?' · Longest logged '+num(list.reduce((a,e)=>Math.max(a,e.n),0))+' ms':'');
+ const cells=vs=>vs.map(v=>'<td>'+v+'</td>').join('');
+ body.replaceChildren();
+ el('pages').hidden=list.length<=100;
+ el('earlier').disabled=!start;el('later').disabled=start+100>=list.length;
+ el('rangeText').textContent=(start+1)+'–'+Math.min(start+100,list.length)+' of '+list.length;
+ list.slice(start,start+100).forEach((e,j)=>{
+ const i=start+j;
+ const tr=document.createElement('tr');
+ tr.innerHTML=cells(['<button>'+(i+1)+'</button>',seconds(e.ms),num(e.n)+' ms',...e.c.map(num)]);
+ tr.onclick=()=>jump(e.first);body.append(tr)
+ });
+ el('totals').innerHTML='<tr>'+cells(['Total','',num(total)+' ms',...[x.missing,x.bad,x.duplicate,x.order].map(num)])+'</tr>';
+}
+const labels=['VIN','Repair order','Circuit description','Start connector number','Start pin number','End connector number','End pin number','Notes'];
+const inputs=labels.map((s,i)=>{
+ const l=document.createElement('label'),a=document.createElement('input');l.textContent=s;
+ a.maxLength=i===7?500:96;a.autocomplete='off';a.readOnly=true;l.append(a);el('fields').append(l);return a
+});
+let dirty=false,checking=false,checkGen=0,launchAt=0,meta={},liveMeta=null,liveDirty=false,fromFile=false;
+function info(){return {...meta,fields:inputs.map(a=>a.value)}}
+function setInfo(m){meta=m||{};inputs.forEach((a,i)=>a.value=meta.fields?.[i]||'')}
+function changed(){if(review||data?.mode)dirty=true;notice()}
+function notice(){el('pending').textContent=dirty?'Unsaved recording · Save CSV before leaving':''}
+el('clearInfo').onclick=()=>{if(confirm('Clear vehicle and circuit fields?')){setInfo({...meta,fields:[]});changed()}};
+window.addEventListener('beforeunload',e=>{if(dirty||liveDirty){e.preventDefault();e.returnValue=''}});
+function status7(x,live){
+ const current=review?'Recorded signal':live?'Current signal':'Current signal';
+ el('instantLabel').textContent=current.toUpperCase();
+ const active=review||live;
+ const bad=review?stored.rows.some(([,a,n])=>x.sent>=a&&x.sent<a+n):x.tail;
+ const issue=x.good!==x.sent;
+ el('instant').textContent=!active?'Idle · PA8 stopped':!x.sent?'Waiting for frames':bad?'Fault on latest frame':'Communicating';
+ el('instant').style.color=!active||!x.sent?'#bdd0dd':bad?'#ff8a99':'#67e3cd';
+ const finished=review?stored.x.mode===2&&x.sent===stored.x.sent:x.mode===2;
+ el('overall').textContent=issue?'FAIL · Fault recorded':finished?verdict(x):!x.mode?'Ready':active?'No faults so far':'Incomplete · No faults observed';
+ el('overall').style.color=issue?'#ff8a99':finished&&verdict(x)==='PASS'?'#67e3cd':'#ecf5f8';
+}
+let stage=1,approved=false,submitted=null;
+const draft=labels.map((label,i)=>{
+ const l=document.createElement('label'),a=document.createElement(i===7?'textarea':'input');
+ l.textContent=label;a.required=true;a.maxLength=[64,96,96,96,96,96,96,500][i];
+ a.placeholder=['6 digits or full VIN','Repair order number','e.g. Turbo speed sensor signal','e.g. X017','e.g. 7','e.g. Y415','e.g. 32','Enter circuit notes or “None”'][i];
+ if(i===7)a.rows=2;
+ a.oninput=()=>{a.setCustomValidity('');a.removeAttribute('aria-invalid');approved=false;if(!el('validation').hidden)validJob(false)};
+ l.append(a);
+ if(!i){const hint=document.createElement('small');hint.textContent='6 digits or 17 VIN characters (no I, O or Q)';l.append(hint)}
+ el('jobGrid').append(l);return a
+});
+function validJob(focus=true){
+ for(const [i,a] of draft.entries()){
+ if(focus)a.value=a.value.trim();
+ if(!i)a.value=a.value.toUpperCase();
+ if(i>=3&&i<=6&&!/[a-z0-9]/i.test(a.value)){a.setCustomValidity(i%2?'Enter a connector identifier.':'Enter a pin identifier.');continue}
+ a.setCustomValidity(!a.value.trim()?'Complete this field.':!i&&!/^(?:[0-9]{6}|[A-HJ-NPR-Z0-9]{17})$/.test(a.value)?'Use six digits or 17 VIN characters without I, O or Q.':'')
+ }
+ const invalid=draft.filter(a=>!a.validity.valid);
+ draft.forEach(a=>a.setAttribute('aria-invalid',String(!a.validity.valid)));
+ const warning=el('validation');
+ warning.hidden=!invalid.length;
+ warning.textContent=invalid.length?'Please correct '+invalid.map(a=>labels[draft.indexOf(a)]).join(', ')+'. '+invalid[0].validationMessage:'';
+ if(focus&&invalid.length)invalid[0].focus();
+ return !invalid.length
+}
+function stageTo(n){
+ stage=n;el('ready').hidden=n!==4;
+ ['job','probePage','measurement'].forEach((k,i)=>{el(k).hidden=i!==n-1;el('trail').children[i].classList.toggle('here',i===Math.min(3,n)-1)});
+ if(n!==3)document.body.dataset.tone='';
+ if(n===2){
+ approved=false;
+ el('circuitName').textContent=draft[2].value;
+ el('routeA').textContent='D6 · Transmit → Connector '+draft[3].value+' · Pin '+draft[4].value;
+ el('routeB').textContent='D5 · Receive ← Connector '+draft[5].value+' · Pin '+draft[6].value;
+ el('probeTitle').textContent='Ready to check';el('probeTitle').style.color='';
+ el('probeDetail').textContent='Press Check signal after connecting both leads.';
+ el('pretext').textContent='';el('recordBtn').hidden=true;el('probeBtn').textContent='Check signal';el('probeBtn').className='on'
+ }
+ if(n===3)timeline();
+ if(!review)el('openCSV').disabled=n===2||!data||data.on||armed||stopping;
+ if(activeTab==='wire'&&!review)flowState()
+}
+function flowState(){
+ const busyOutput=!data||data.on||armed||stopping||checking;
+ el('lastJob').hidden=!data?.mode||!!data.on;
+ el('editJob').disabled=!!(armed||stopping||checking||data?.on);
+ el('probeBtn').disabled=busyOutput;
+ el('recordBtn').disabled=busyOutput||pending;
+ el('begin').disabled=!approved||busyOutput||pending;
+ el('recheck').disabled=busyOutput;
+ if(stage===4&&approved&&(!data||data.gen!==checkGen||now()-launchAt>300000)){
+ el('launch').close();stageTo(2);el('pretext').textContent='Check expired. Check the signal again.';return
+ }
+ if(stage===2&&approved&&(!data||data.gen!==checkGen||now()-launchAt>300000)){
+ approved=false;el('recordBtn').hidden=true;el('pretext').textContent='Check expired. Check the signal again before recording.';
+ }
+ if(stage!==3)document.body.dataset.tone='';
+}
+function nextPage(){
+ if(!validJob())return;
+ stageTo(2);
+ el('trail').scrollIntoView({block:'start'});
+}
+el('goCheck').onclick=nextPage;
+el('job').onsubmit=e=>{e.preventDefault();nextPage()};
+el('resetJob').onclick=()=>{el('validation').hidden=true;draft.forEach(a=>{a.removeAttribute('aria-invalid');a.value='';a.setCustomValidity('')});draft[0].focus()};
+el('lastJob').onclick=()=>stageTo(3);
+el('editJob').onclick=()=>stageTo(1);
+el('probeBtn').onclick=()=>{
+ if(stage!==2||!data||data.on||armed||stopping)return;
+ approved=false;el('recordBtn').hidden=true;el('probeTitle').textContent='Checking…';el('probeTitle').style.color='';
+ el('probeDetail').textContent='Keep both leads connected.';beginCheck()
+};
+el('recordBtn').onclick=()=>{
+ if(!approved||stage!==2||!data||data.on||armed||stopping)return;
+ el('readyPath').textContent=['circuitName','routeA','routeB'].map(k=>el(k).textContent).join(' / ');
+ el('readyCheck').textContent=el('pretext').textContent;
+ el('begin').textContent=data.phase===2?'Start':'Start with existing fault';
+ stageTo(4)
+};
+el('recheck').onclick=()=>stageTo(2);
+el('begin').onclick=()=>{
+ if(!approved||stage!==4||armed||stopping)return;
+ if(dirty){
+ el('checkTitle').textContent='Unsaved recording';
+ el('checkDetails').textContent='Starting a test replaces the previous recording and its markers.';
+ el('warning').textContent='Save CSV exports the previous recording with its original vehicle details.';
+ el('proceed').textContent='Save CSV and start';el('proceed').disabled=el('save').disabled;
+ el('discard').hidden=false;el('launch').showModal()
+ }else recordNow(false)
+};
+
+function beginCheck(){
+ if(review||offline||!data||data.on||armed||stopping)return;
+ checking=true;checkGen=data.gen;startPending='P';armed=true;
+ el('msg').textContent='';el('pretext').textContent='Checking return signal…';render();update()
+}
+function checkResult(x){
+ if(!checking||armed||x.phase===1||startPending)return;
+ checking=false;
+ if(x.phase<2||x.phase>4||x.gen!==((checkGen+2)>>>0)){el('pretext').textContent='Check interrupted. Run again.';return}
+ checkGen=x.gen;launchAt=now();
+ const title=['','','Ready · Clean return','No return · Possible open','Unstable return'][x.phase];
+ el('pretext').textContent=title+' · '+x.hits+'/500 matched';
+ approved=true;
+ el('probeTitle').textContent=title;
+ el('probeTitle').style.color=x.phase===2?'#67e3cd':x.phase===3?'#ff958d':'#ffcc87';
+ el('probeDetail').textContent=x.phase===2?'All 500 frames matched. Continue when ready.':'Check both connections and retry, or record the existing fault.';
+ el('probeBtn').className='';el('probeBtn').textContent='Check again';
+ el('recordBtn').textContent='Next →';el('recordBtn').hidden=false;
+}
+function recordNow(save){
+ if(!approved||stage!==4||!data||data.gen!==checkGen||data.on||now()-launchAt>300000||document.hidden){
+ el('launch').close();el('pretext').textContent='Check expired. Check the signal again.';return}
+ if(save&&dirty){if(el('save').disabled)return;downloadCSV()}
+ submitted=draft.map(a=>a.value.replace(/[\r\n]+/g,' '));approved=false;el('recordBtn').hidden=true;
+ el('launch').close();startPending='T';armed=true;render();update()
+}
+el('proceed').onclick=()=>recordNow(true);
+el('discard').onclick=()=>recordNow(false);
+el('cancelLaunch').onclick=()=>el('launch').close();
+
+function baseName(){
+ const f=info().fields,clean=v=>String(v||'').trim().replace(/[^a-z0-9_-]+/gi,'-').slice(0,40)||'NA';
+ const stamp=String(info().started||'').slice(0,19).replace(/[^0-9T]/g,'');return [clean(f[0].trim().slice(-6)),clean(f[3]),clean(f[4]),'to',clean(f[5]),clean(f[6])].join('_')+(stamp.length===15?'_'+stamp+'Z':'')
+}
+function pdf(){
+ if(!stored||el('pdf').disabled)return;
+ pause();
+ const {x,list,rows}=stored,m=info(),paper=el('paper');paper.replaceChildren();
+ const add=(tag,str,parent=paper)=>{const a=document.createElement(tag);a.textContent=str;parent.append(a);return a};
+ function table(head,items){
+ const t=add('table',''),h=add('tr','',add('thead','',t)),b=add('tbody','',t);
+ head.forEach(v=>add('th',v,h));
+ for(const row of items){const tr=add('tr','',b);for(const v of row)add('td',v,tr)}
+ }
+ add('h1','SIMULATION  /  Harness integrity');
+ const outcome=verdict(x);
+ add('h2',outcome+'   ·   '+seconds(x.ms));
+ add('p','Started '+(m.started||'unavailable')+'   |   Report generated '+new Date().toISOString());
+ add('p','Board '+(m.board||'unrecorded')+'   |   Firmware '+(m.version||'unrecorded')+'   |   Report tool V0.8.2');
+ add('p','Pre-test '+(m.check||'unrecorded'));
+ if(m.fields.some(Boolean)){add('h2','Vehicle and circuit');m.fields.forEach((text,i)=>{
+ if(i===3||i===5){
+ if(text||m.fields[i+1])add('p',(i===3?'Start':'End')+(m.fields[i+1]?' · Connector '+(text||'—')+' · Pin '+m.fields[i+1]:' · '+text))
+ }else if(text&&i!==4&&i!==6)add('p',labels[i]+'   '+text)
+ })}
+ add('h2','Recording summary');
+ table(['Sent','Matched','Missing','Corrupt','Duplicate','Out of order'],[fields.map(k=>num(x[k]))]);
+ add('p',list.length+' events   ·   '+num(x.sent-x.good)+' affected frames   ·   '+(x.sent?(100*x.good/x.sent).toFixed(2)+'% matched':'No frames'));
+ if(x.overflow)add('p','Timing uncertain. A sampling gap was detected.');
+ const block=add('div','');block.className='block';add('h2','Fault timeline',block);
+ const c=document.createElement('canvas');c.width=1800;c.height=70;const g=c.getContext('2d'),pos=n=>1800*n/Math.max(1,x.sent);
+ g.fillStyle=x.sent?'#36bc93':'#a1adb2';g.fillRect(0,0,1800,70);
+ for(const [,a,n,k] of rows){g.fillStyle=['','#e72842','#ff9900','#863ecd','#863ecd'][k];g.fillRect(Math.min(1797,pos(a-1)),0,Math.max(3,pos(n)),70)}
+ for(const a of markers){g.fillStyle='#0954ad';g.fillRect(clip(pos(a.t)-2,0,1796),0,4,70)}
+ block.append(c);
+ add('p',Array.from({length:6},(_,i)=>seconds(x.sent*i/5)).join('          '),block);
+ add('p','Green matched · Red missing · Orange corrupt · Purple sequence · Blue marker',block);
+ add('p','Paused time is excluded. No monitoring during pauses. Timeline uses nominal 1 ms frames. Brief events are widened. Marker times are browser estimates. Affected time is not a measurement of electrical open duration.',block);
+ if(markers.length){add('h2','Reference markers');table(['Elapsed','Label'],markers.map(a=>[seconds(a.t),a.label]))}
+ if(list.length){
+ add('h2','Fault events');
+ const shown=list.slice(0,1000);
+ if(list.length>1000)add('p','First 1,000 events shown. See the CSV for the complete event list.');
+ table(['Event','Detected','Affected','Missing','Corrupt','Dup.','Order'],shown.map((e,i)=>[i+1,seconds(e.ms),num(e.n)+' ms',...e.c.map(num)]))
+ }
+ add('p','Bench test only · 3.3 V logic. A passing run covers the recorded frames only.');
+ // Render directly into the browser's print layout. No PDF download over HTTP.
+ const old=document.title;
+ document.title=baseName();
+ try{window.print()}finally{document.title=old}
+
+}
+el('pdf').onclick=()=>pdf();
+el('pdf').parentElement.insertAdjacentHTML('afterend','<small id="pdfHint">For PDF, select Save as PDF under Destination. Turn off headers and footers for a clean report.</small>');
+
+
+el('hold').onclick=()=>{
+ if(!armed||stopping||startPending||!data||![1,4].includes(data.mode))return;
+ el('hold').disabled=true;startPending=data.mode===4?'R':'A';update()
+};
+el('endRun').onclick=()=>stop(false,true);
+let wasPaused=false,pauseAt=0;
+function harness(){
+ if(review)return;
+ const x=data;
+ const paused=x?.mode===4,running=paused||x?.mode===1;
+ el('hold').hidden=el('endRun').hidden=!running;
+ el('hold').disabled=!armed||stopping||!!startPending;
+ el('hold').classList.toggle('resume',paused);el('hold').textContent=paused?'Resume':'Pause';
+ el('test').hidden=running;
+ el('test').disabled=!x||x.on||armed||stopping||pending;
+ el('openCSV').disabled=stage===2||stage===4||!x||x.on||armed||stopping;
+ el('mark').disabled=!armed||x?.mode!==1;
+ el('pdf').disabled=el('save').disabled=el('replay').disabled=true;
+ if(activeTab!=='wire'){document.body.dataset.tone='';if(x?.mode>1&&x.session===sessionKey&&dirty)notice();return}
+ if(!x){checking=false;flowState();el('instant').textContent='Unknown';el('instant').style.color='white';document.body.dataset.tone='';el('alarm').textContent='BOARD OFFLINE';el('result').textContent='Output unknown · Last readings only';return}
+ if(x.session!==sessionKey){wasPaused=false;
+ dirty=!!x.mode;notice();
+ meta=x.mode?{board:'SIMULATION · D6 to D5',version:'V0.8.2',started:x.mode===1?new Date(Date.now()-x.ms).toISOString():'',check:x.mode===1?el('pretext').textContent:''}:{};
+ if(x.mode===1&&x.id===token&&submitted){setInfo({...meta,fields:submitted});submitted=null;el('identity').open=false;stageTo(3)}
+ else if(x.mode===1){setInfo(meta);stageTo(3)}
+ sessionKey=x.session;previous=redUntil=0;serial++;pending=false;stored=null;version='';markers=liveMarkers=[];showMarks();
+ el('report').hidden=el('retry').hidden=true;el('note').textContent=el('inspect').textContent=''
+ }
+ const faults=x.sent-x.good;
+ if(faults>previous&&x.mode===1){redUntil=now()+1050;beep()}
+ previous=faults;
+ if(x.mode){
+ const key=[x.session,x.mode,faults,x.used,x.overflow].join('/');
+ if(!pending&&key!==version)readLog(x,key);
+ else if(!pending&&stored&&x.mode===1&&key===version)stored.x=x;
+ }
+ if(stored&&x.mode>1&&!x.on&&!armed&&!stopping&&stored.x.mode===x.mode){
+ el('pdf').disabled=el('save').disabled=false;el('replay').disabled=!!x.overflow||!x.sent
+ }
+ if(paused!==wasPaused){if(paused)pauseAt=now();
+ {markers.push({t:x.sent,label:paused?'Pause · monitoring stopped':(x.mode===1?'Resume':'Stopped while paused')+' · approx '+((now()-pauseAt)/1000).toFixed(1)+' s paused'});showMarks()}
+ wasPaused=paused
+ }
+ display(x,running);
+ if(paused){el('alarm').textContent='PAUSED · No monitoring';el('instant').textContent='PA8 low · Timer frozen';el('instant').style.color='#ffd48c';document.body.dataset.tone='amber';el('note').textContent='Keep this tab visible. Resume to continue or Stop to finish early.'}
+ if(x.phase===1){el('alarm').textContent='Checking continuity…';el('instant').textContent='Checking · PA8 active';document.body.dataset.tone=''}
+ checkResult(x);flowState()
+}
+async function readLog(x,key){
+ const id=serial;pending=true;
+ el('retry').hidden=true;el('note').textContent='Reading log · Gray sections pending';
+ try{
+ const base=stored?.x.session===x.session&&stored.x.sent<=x.sent?stored:null;
+ const rows=base?base.rows.slice():[];
+ if(rows.length)rows[rows.length-1]=rows.at(-1).slice();
+ let pos=base?.x.sent||0,ms=base?.x.ms||0;
+ if(x.sent-x.good!==(base?base.x.sent-base.x.good:0)){
+ while(pos<x.sent){
+ const page=Math.floor(pos/4000);
+ const r=await virtualBoard('/t'+page+'.bin',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+ const a=new Uint8Array(await r.arrayBuffer());
+ if(id!==serial)return;
+ if(!r.ok||a.length!==4004||new DataView(a.buffer).getUint32(0,true)!==x.session)throw Error();
+ const stop=Math.min(x.sent,(page+1)*4000);
+ for(;pos<stop;pos++){
+ const b=a[4+pos%4000],type=b%5;
+ if(b===255)throw Error();
+ ms+=(Math.floor(b/5)-ms%51+51)%51;
+ if(type){
+ const tail=rows.at(-1);
+ if(tail&&tail[1]+tail[2]===pos+1&&tail[3]===type)tail[2]++;
+ else rows.push([x.session,pos+1,1,type,ms])
+ }
+ }
+ }
+ if(!x.overflow&&ms!==x.ms)throw Error();
+ }
+ if(id!==serial)return;
+ const list=group(x,rows);
+ stored={x,rows,list};version=key;
+ el('note').textContent=x.overflow?'Timing gap ≥51 ms · Check timestamps. Replay disabled.':x.mode===1?'Space adds an estimated browser marker. Edit its name below the bar.':'';
+ if(x.mode>1&&x.mode!==4){for(const m of markers)m.t=Math.min(m.t,x.sent);showMarks();report()}
+ }catch{
+ if(id!==serial)return;
+ el('note').textContent='Log not verified. Gray areas are unknown.';el('retry').hidden=x.mode===1;
+ if(x.mode!==1)version=key;
+ }finally{if(id===serial)pending=false}
+}
+el('retry').onclick=()=>{version='';harness()};
+function group(x,rows){
+ const list=[],counts=[0,0,0,0];
+ let end=0,time=0;
+ if(rows.length!==x.used)throw Error();
+ for(const row of rows){
+  const [session,first,n,type,ms]=row;
+  if(row.length!==5||session!==x.session||!row.every(Number.isSafeInteger)||type<1||type>4||n<1||first<=end||first+n-1>x.sent||ms<time||ms>x.ms)throw Error();
+  if(!end||first!==end+1)list.push({first,ms,n:0,c:[0,0,0,0]});
+  const e=list[list.length-1];e.n+=n;e.c[type-1]+=n;counts[type-1]+=n;
+  end=first+n-1;time=ms;
+ }
+ const expected=[x.missing,x.bad,x.duplicate,x.order];
+ if(counts.some((v,i)=>x.overflow?v>expected[i]:v!==expected[i])||expected.reduce((a,b)=>a+b,x.good)!==x.sent)throw Error();
+ return list;
+}
+function pause(){playing=false;el('play').textContent='Play'}
+function seek(t){pause();
+ const i=stored.list.findIndex(e=>t>=e.first&&t<e.first+e.n);
+ if(i>=0&&(i<firstShown||i>=firstShown+100))report(Math.floor(i/100)*100);
+redUntil=0;at=clip(t,0,stored.x.sent);paint()}
+function jump(t){if(!review){if(el('replay').disabled)return;enter(stored,markers)}seek(t)}
+function paint(){
+ const sent=Math.floor(at),x={...stored.x,sent,good:sent,missing:0,bad:0,duplicate:0,order:0};
+ for(const [,a,n,type] of stored.rows){
+ const v=clip(sent-a+1,0,n);x.good-=v;x[fields[type+1]]+=v
+ }
+ let selected;
+ stored.list.slice(firstShown,firstShown+100).forEach((e,i)=>{
+ const hit=sent>=e.first&&sent<e.first+e.n;
+ el('episodes').children[i].classList.toggle('sel',hit);
+ if(hit)selected=e
+ });
+ el('detail').textContent=selected?'Detected '+seconds(selected.ms)+' · '+num(selected.n)+' ms affected · First frame '+selected.first:'';
+ display(x)
+}
+function advance(){
+ if(!playing)return;
+ const time=now(),before=at;
+ at=Math.min(stored.x.sent,at+Math.min(100,time-last));last=time;
+ const upcoming=stored.list.find(e=>e.first>before);
+ if(upcoming&&at>=upcoming.first){redUntil=time+1050;beep()}
+ paint();
+ if(at>=stored.x.sent){
+ at=stored.x.sent;pause();paint()
+ }
+}
+el('play').onclick=()=>{
+ if(playing)return pause();
+ if(at>=stored.x.sent)seek(0);
+ playing=true;last=now();el('play').textContent='Pause'
+};
+setInterval(advance,33);
+el('prev').onclick=()=>seek([...stored.list].reverse().find(e=>e.first<at)?.first??0);
+el('next').onclick=()=>seek(stored.list.find(e=>e.first>at)?.first??stored.x.sent);
+el('replay').onclick=()=>enter(stored,markers);
+function enter(record,marks,details=null){
+ if(!offline&&(armed||stopping||data?.on))return;
+ if(review&&fromFile&&dirty&&!confirm('Discard your unsaved edits and load this recording?'))return;
+ if(!review||!fromFile){liveDirty=!!details&&dirty;liveMeta=info()}
+ fromFile=!!details;
+ if(fromFile){setInfo(details);dirty=false}
+ notice();el('pdf').disabled=false;el('pretext').hidden=true;
+ serial++;pending=false;review=true;stored=record;markers=marks;
+ document.body.classList.add('review');tab('wire');
+ el('source').textContent='REPLAY · NO OUTPUT';el('linkState').textContent='Recorded test';
+ el('player').hidden=false;el('back').hidden=offline;el('replay').hidden=el('retry').hidden=true;
+ el('save').disabled=el('openCSV').disabled=false;
+ el('note').textContent='Recorded data only · 1 ms per frame · Select an event or drag to seek.';
+ el('inspect').textContent='';showMarks();report();seek(0)
+}
+el('back').onclick=()=>{
+ if(fromFile){if(dirty&&!confirm('Discard unsaved edits to this replay?'))return;setInfo(liveMeta);dirty=liveDirty}
+ liveDirty=false;notice();el('pretext').hidden=false;el('pdf').disabled=true;
+ pause();review=false;stored=null;version='';markers=liveMarkers;redUntil=0;
+ document.body.classList.remove('review');stageTo(data?.mode?3:1);el('source').textContent='DEMO · PA8 → PE11 · UP TO 5 MIN';
+ el('player').hidden=el('back').hidden=el('report').hidden=true;el('replay').hidden=false;
+ el('inspect').textContent=el('note').textContent='';data=null;showMarks();render();update()
+};
+function parseCSV(s){
+ const lines=s.trim().split(/\r?\n/);
+ if(!lines[0].startsWith('Result,Duration_ms,Sent,Matched')||lines[3]!=='First_packet,Count,Fault,Detection_ms')throw Error();
+ const [result,...values]=lines[1].split(',');
+ if(values.length!==8||values.some(v=>!/^\d+$/.test(v)||+v>9999999))throw Error();
+ const [ms,sent,good,missing,bad,duplicate,order,overflow]=values.map(Number);
+ if(overflow)throw Error('Truncated log. Complete replay unavailable.');
+ if(!sent||sent>300000||!ms)throw Error();
+ const rows=[],marks=[];
+ for(let i=4;lines[i];i++){
+ const [a,n,k,t]=lines[i].split(',');
+ rows.push([1,+a,+n,kinds.indexOf(k),+t])
+ }
+ const start=lines.indexOf('Marker_ms,Label');
+ if(start>=0)for(const line of lines.slice(start+1)){
+ if(!line)break;
+ const match=line.match(/^(\d+),"(.*)"$/);
+ if(!match||+match[1]>sent)throw Error();
+ marks.push({t:+match[1],label:match[2].replaceAll('""','"').slice(0,91)})
+ }
+ const x={session:1,ms,sent,good,missing,bad,duplicate,order,overflow,mode:['PASS','FAIL'].includes(result)?2:3,used:rows.length};
+ const details={fields:[]};
+ const begin=lines.indexOf('Test_field,Value');
+ if(begin>=0)for(const line of lines.slice(begin+1)){
+ if(!line)break;
+ const pair=line.match(/^([^,]+),"(.*)"$/);if(!pair)throw Error();
+ const value=pair[2].replaceAll('""','"').slice(0,501),i=labels.indexOf(pair[1]);
+ if(pair[1]==='Start point'||pair[1]==='End point'){
+ const j=pair[1]==='Start point'?3:5;
+ const m=value.match(/^(.+?)\s*[·–—-]?\s+pin\s+(.+)$/i);
+ details.fields[j]=m?m[1]:value;details.fields[j+1]=m?m[2]:'';
+ }else if(i>=0)details.fields[i]=value;else if(['started','check','board','version'].includes(pair[1]))details[pair[1]]=value
+ }
+ return [{x,rows,list:group(x,rows)},marks,details]
+}
+el('openCSV').onclick=()=>el('pick').click();
+el('pick').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ try{if(file.size>32000000)throw Error();enter(...parseCSV(await file.text()))}
+ catch(err){alert(err.message.startsWith('Truncated')?err.message:'Cannot verify this Pulse Bench CSV. Check the totals and raw fault rows.')}
+};
+el('save').onclick=downloadCSV;
+function downloadCSV(){
+ if(!stored||(!review&&(!data||data.on||armed)))return;
+ const {x,rows,list}=stored;
+ const csv=['Result,Duration_ms,Sent,Matched,Missing,Corrupt,Duplicate,Out_of_order,Log_truncated',
+ [verdict(x),x.ms,...fields.map(k=>x[k]),x.overflow].join(','),'','First_packet,Count,Fault,Detection_ms',
+ ...rows.map(([,first,count,type,ms])=>[first,count,kinds[type],ms].join(',')),
+ '','Event,Detection_ms,Affected_ms,Missing,Corrupt,Duplicate,Out_of_order,First_packet,Last_packet',
+ ...list.map((e,i)=>[i+1,e.ms,e.n,...e.c,e.first,e.first+e.n-1].join(','))];
+ const metadata=info();
+ const quote=v=>'"'+String(v||'').replace(/[\r\n]/g,' ').replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+ csv.push('','Test_field,Value',...['started','check','board','version'].map(k=>k+','+quote(metadata[k])),...labels.map((k,i)=>k+','+quote(metadata.fields[i])));
+ csv.push('','Marker_ms,Label',...markers.map(m=>m.t+',"'+m.label.replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv.join('\r\n')],{type:'text/csv'}));
+ a.download='DEMO_'+baseName()+'.csv';document.body.append(a);a.click();a.remove();dirty=false;if(!fromFile)liveDirty=false;notice();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+function render(){
+ el('stop').hidden=activeTab==='wire'&&!!data&&!data.pwm&&data.phase!==1;
+
+ el('linkState').textContent=data?'Simulation · '+(data.tick/1000).toFixed(1)+' s':'Board unavailable';
+ el('state').textContent=stopping?'Stopping…':!data?'Output unknown':data.phase===1?'Checking return':data.mode===4?'Harness paused':data.mode===1?'Harness running':data.on?'PA8 running':data.expired?'Stopped by watchdog':'PA8 stopped';
+ el('live').textContent=!data?'No current register data':data.phase===1?'500-frame pre-test':data.mode===4?'PA8 low · Monitoring suspended':data.mode===1?'D6 → D5 · 32 kbit/s':data.on?data.hz.toFixed(2)+' Hz · '+data.pct.toFixed(2)+'% duty'+(armed?'':' · No heartbeat from this tab'):'Timer idle';
+ el('timer').textContent=data&&data.on?(data.elapsed/1000).toFixed(1)+' s':'';
+ draw();harness();demoUI()
+}
+let startPending=false,onPlanStatus=()=>{},planGuard=()=>true;
+async function update(){
+ if(busy||review||offline)return;
+ busy=true;
+ const op=stopping?'X':startPending?startPending:armed&&data?'H':'';
+ startPending=false;
+ const body=op==='X'?(finishRequested?'F':'X'):op?[op,data.tick,data.gen,token,...(op==='S'?[f.valueAsNumber,d.valueAsNumber]:[])].join(','):null;
+ try{
+ const options={cache:'no-store',signal:AbortSignal.timeout(1300)};
+ if(op)Object.assign(options,{method:'POST',headers:{'X-PulseBench':'3'},body});
+ const r=await virtualBoard(op?'/pulse':'/status.shtml',options);
+ const s=(await r.text()).trim();if(review)return;
+ if(!r.ok||!/^\d+(,\d+){23}$/.test(s))throw Error();
+ const [tick,clk,psc,arr,ccr,pwm,id,gen,expired,elapsed,mode,session,sent,good,missing,bad,duplicate,order,used,overflow,ms,phase,hits,tail]=s.split(',').map(Number);
+ const on=!!pwm||mode===1||mode===4||phase===1;
+ stamp=now();data={tick,clk,phase,hits,tail,pwm,mode,session,sent,good,missing,bad,duplicate,order,used,overflow,ms,hz:clk/(psc+1)/(arr+1),pct:100*ccr/(arr+1),on,id,gen,expired,elapsed};
+ if(op==='X'){
+   stopping=false;armed=false;
+   if(!on&&switchWhenOff)tab(switchWhenOff);
+   switchWhenOff=false;
+   el('msg').textContent=on?'Stop not confirmed. Retry.':'';
+ }else if(op==='A'||op==='R'||op==='P'||op==='S'||op==='T'||op==='H'){
+   armed=!stopping&&on&&id===token;
+   if(op==='T'&&!armed){submitted=null;stageTo(2);el('pretext').textContent='Start not confirmed. Check signal again.'}
+   if(!checking&&!armed&&!stopping&&!(op==='H'&&mode===2&&!on))el('msg').textContent='Run not confirmed. Check board status.';
+ }
+ }catch{
+   data=null;armed=false;startPending=false;
+   if(op==='X'){stopping=false;switchWhenOff=false}
+   el('msg').textContent='No confirmation. Heartbeats stopped. Check PA8 before continuing.';
+ }finally{
+   busy=false;if(!review)render();onPlanStatus(op);
+   if(stopping||startPending)update()
+ }
+}
+let finishRequested=false;
+function stop(swap,manual=false){if(review||offline)return;
+ if(checking){el('probeTitle').textContent='Check stopped';el('probeDetail').textContent='';el('pretext').textContent='Run the check again.'}
+ finishRequested=manual&&[1,4].includes(data?.mode);checking=false;armed=startPending=false;stopping=true;switchWhenOff=swap;render();update()
+}
+el('start').onclick=()=>{
+ if(review||offline||!data||data.on||armed||stopping||!planGuard()||!f.checkValidity()||!d.checkValidity())return;
+ startPending='S';armed=true;el('msg').textContent='';draw();update()
+};
+el('stop').onclick=()=>stop(false,true);
+el('test').onclick=()=>{stageTo(1);manualMode=false;demoUI()};
+for(const name of ['plan','gen','wire'])el(name).onclick=()=>{
+ if(name===activeTab)return;
+ target=name;
+ if(armed||stopping||!data||data.on)el('ask').showModal();else tab(name)
+};
+el('no').onclick=()=>el('ask').close();
+el('yes').onclick=()=>{el('ask').close();stop(target)};
+f.oninput=d.oninput=()=>{draw();demoUI()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&armed)stop(false)});
+window.addEventListener('pagehide',()=>{armed=startPending=false});
+;(()=>{
+const types=['Instruction','Confirmation','Measurement','Harness integrity','Signal generation','Timed observation','Decision'],keys=['title','code','revision','models'],names=['Plan name','Plan ID','Revision','Applicable models'];
+function step(title='New instruction',type=0,text=''){return {id:'s'+Math.random().toString(36).slice(2),title,type,text,unit:'Ω',min:'0',max:'1',hz:'2500',duty:'50',seconds:'60',from:'',pinA:'',to:'',pinB:'',pass:'next',fail:'end',pics:[]}}
+function example(){
+ const a=[step('Identify the circuit',0,'Training example only. All limits and pinouts are illustrative. Add a wiring screenshot here. No hardware is driven.'),step('Confirm isolation',1,'Confirm that the training circuit is isolated and unpowered.'),step('Measure resistance',2,'Enter the simulated end-to-end resistance.'),step('Check harness integrity',3,'Simulate the result of a wiggle test.'),step('Simulate turbo speed',4,'150,000 RPM at one pulse per revolution. Simulated output only.'),step('Record observed speed',2,'Enter the simulated diagnostic tester reading.'),step('Inspect harness',0,'Review the diagram and document the suspected fault location.')];
+ for(let j of [2,3])Object.assign(a[j],{from:'X017',pinA:'7',to:'Y415',pinB:'32',fail:a[6].id});
+ Object.assign(a[5],{unit:'RPM',min:'149000',max:'151000',pass:'end',fail:'end'});
+ return {format:'PulseBench/1',title:'Turbo speed sensor diagnosis',code:'PB-001',revision:'1.0',models:'Training bench',steps:a}
+}
+const current=()=>plan.steps[idx],branch=s=>[1,2,3,6].includes(s.type);
+function route(s,success,i){let r=success?s.pass:s.fail;return r==='next'?i+1:r==='end'?plan.steps.length:plan.steps.findIndex(t=>t.id===r)}
+function errors(){
+ let out=[],seen=new Set([0]);
+ if(keys.some(k=>!plan[k].trim()))out.push('Complete all plan fields.');
+ plan.steps.forEach((s,i)=>{
+ let issue=t=>out.push((i+1)+'. '+t),valid=k=>s[k].trim()!==''&&Number.isFinite(+s[k]);
+ if(!s.title.trim()||!s.text.trim())issue('Add a title and instructions.');
+ if(s.type===2&&(!s.unit.trim()||!valid('min')||!valid('max')||+s.min>+s.max))issue('Check units and limits.');
+ if(s.type===3&&['from','pinA','to','pinB'].some(k=>!s[k].trim()))issue('Enter both connectors and pins.');
+ if([4,5].includes(s.type)&&(!valid('seconds')||+s.seconds<=0))issue('Enter a positive duration.');
+ if(s.type===4&&(!Number.isInteger(+s.hz)||+s.hz<1||+s.hz>100000||!Number.isInteger(+s.duty)||+s.duty<1||+s.duty>99))issue('Use 1–100,000 whole Hz and 1–99% duty.');
+ if(!seen.has(i))issue('Unreachable step.');
+ for(let yes of branch(s)?[true,false]:[true]){let j=route(s,yes,i);if(j<=i)issue('Repair the route. Only forward steps are allowed.');else if(seen.has(i))seen.add(j)}
+ });return out
+}
+const imageOK=x=>/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(x);
+function validate(p){
+ if(p.format!=='PulseBench/1'||!keys.every(k=>typeof p[k]==='string')||!Array.isArray(p.steps)||!p.steps.length||p.steps.length>200)throw Error();
+ const ids=new Set();
+ for(let s of p.steps){
+ if(!Object.keys(step()).every(k=>Object.hasOwn(s,k)&&typeof s[k]===typeof step()[k])||!Number.isInteger(s.type)||!types[s.type]||!/^s[a-z0-9]+$/.test(s.id)||ids.has(s.id)||!Array.isArray(s.pics)||!s.pics.every(i=>typeof i.caption==='string'&&typeof i.src==='string'&&imageOK(i.src)))throw Error();ids.add(s.id)
+ }return p
+}
+const demo=offline,$=el,view=$('pview'),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;"),iso=()=>new Date().toISOString();
+let editIndex=null,origin=null;
+let plan,job,records=[],archive=[],page='open',pos=0,zoom=100,wait=null,expiry=null,reading='',handoff=null;
+const err=m=>$('perr').textContent=m,btn=(id,title,on=false)=>'<button id="'+id+'" class="'+(on?'on':'')+'">'+title+'</button>',row=h=>'<div class=row>'+h+'</div>',card=h=>'<div class=card>'+h+'</div>',listen=(id,fn)=>{if($(id))$(id).onclick=fn};
+$('pmode').textContent=demo?'TEST PLAN　 /　 OFFLINE SIMULATION':'TEST PLAN　 /　 SIMULATOR';
+const idle=()=>demo||!!data&&!data.on&&!armed&&!stopping&&!review;
+function accept(p){
+ const prev=plan;try{plan=validate(p);let a=errors();if(plan.steps.some(s=>[4,5].includes(s.type)&&(+s.seconds>86400||+s.seconds<1)))a.push("Use durations from 1 to 86,400 seconds.");if(a.length)throw Error(a.join(' '));if(plan.steps.some(s=>s.pics.some(i=>i.src.length>17000000)))throw Error('Oversized diagram.')}
+ catch(e){plan=prev;throw Error(e.message||'Invalid plan')}
+ if(job&&!confirm('Replace the active session and its history? Save results first if needed.')){plan=prev;return}
+ editIndex=origin=null;reading='';job=null;records=[];archive=[];handoff=null;page='setup';renderPlan()
+}
+$('popen').onclick=()=>{if(!idle())return err('Stop the output and confirm board status first.');$('pfile').click()};
+$('pfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>64000000)throw Error('64 MB maximum.');let p=JSON.parse(await f.text());if(idle()&&!wait)accept(p)}catch(e){err('Unable to load plan. '+e.message)}};
+function end(){if(wait)clearInterval(wait);wait=null;expiry=null}
+function beginTimer(sec,fn){
+ expiry=Date.now()+sec*1000;
+ wait=setInterval(()=>{let n=Math.max(0,expiry-Date.now());$('clockp').textContent=(n/1000).toFixed(1)+' s remaining';if(!n){end();fn()}},100);
+}
+const active=()=>plan.steps[pos],heading=()=>'<h2>'+safe(plan.title)+'</h2><p>'+safe(plan.code)+' · Rev '+safe(plan.revision)+' · '+safe(plan.models)+'</p>';
+function took(ok,value,kind=''){
+ let s=active();planWire=false;
+ if(editIndex!==null){
+   const time=iso();
+   archive.push(...records.splice(editIndex).map(r=>({...r,superseded:time})));
+   editIndex=origin=null;
+ }
+ records.push({step:pos+1,id:s.id,title:s.title,time:iso(),value,ok,kind:kind||(branch(s)?ok?'Pass':'Fail':'Complete'),notes:$('pnotes')?.value||'',limits:s.type===2?s.min+'–'+s.max+' '+s.unit:'',points:path(s)});
+ pos=route(s,s.type===4||ok,pos);page=pos===plan.steps.length?'done':'step';handoff=null;reading='';renderPlan()
+}
+function back(i){
+ if(!idle()||wait)return err('Stop the active test first.');
+ if(!records[i])return;
+ if(editIndex===null)origin={pos,page,reading:$('pnum')?.value||'',notes:$('pnotes')?.value||''};
+ editIndex=i;
+ const old=records[i];pos=old.step-1;page='step';handoff=null;
+ reading=active().type===2?old.value.split(' ')[0]:'';
+ renderPlan();$('pnotes').value=old.notes;view.scrollIntoView({block:'start'})
+}
+function cancelEdit(){
+ if(!idle()||wait)return err('Stop the active test first.');
+ const a=origin;pos=a.pos;page=a.page;reading=a.reading;handoff=null;origin=editIndex=null;
+ renderPlan();if($('pnotes'))$('pnotes').value=a.notes;view.scrollIntoView({block:'start'})
+}
+function path(s){return [2,3,4].includes(s.type)&&[s.from,s.pinA,s.to,s.pinB].some(Boolean)?[s.from,s.pinA].join(' · Pin ')+' → '+[s.to,s.pinB].join(' · Pin '):''}
+function log(a,canEdit){return a.map((r,i)=>card('<b class="'+(r.ok?'':'bad')+'">'+r.step+' · '+safe(r.title)+' — '+safe(r.kind)+'</b><p class=copy>'+safe([r.value,r.limits,r.points,r.notes,r.time].filter(Boolean).join(' · '))+'</p>'+(canEdit?btn('redo'+i,'Reopen step'):''))).join('')}
+function verdictP(){return page!=='done'?'Incomplete':records.some(r=>r.kind==='Fail')?'Fault recorded':records.some(r=>!r.ok)?'Review required':'Completed'}
+function summary(){
+ const left=plan.steps.filter(s=>!records.some(r=>r.id===s.id)).map(s=>s.title);
+ return '<h2>'+verdictP()+'</h2><p>'+records.length+' recorded · '+archive.length+' superseded</p>'+log(records,true)+(left.length?'<p>Not run · '+safe(left.join(', '))+'</p>':'')+(archive.length?'<details><summary>Superseded results</summary>'+log(archive,false)+'</details>':'')
+}
+function reportPlan(){
+ const sheet=$('paper'),text=(tag,v,parent=sheet)=>{let n=document.createElement(tag);n.textContent=v;parent.append(n);return n};
+ sheet.replaceChildren();text('h1',demo?'Pulse Bench · SIMULATION':'Pulse Bench · SIMULATION');
+ text('h2',plan.title+' · '+verdictP());text('p',[plan.code,plan.revision,plan.models,'VIN '+job.vin,'RO '+job.ro].join(' | '));text('p','Started '+job.start+' · Generated '+iso());
+ for(let [title,a] of [['Current results',records],['Superseded · excluded from result',archive]]){
+ if(!a.length)continue;text('h2',title);
+ for(const r of a){let box=text('div','');box.className='record';text('p',r.step+' · '+r.title+' — '+r.kind+' · '+r.time,box);text('p',plan.steps[r.step-1].text,box);text('p',[r.value,r.limits,r.points,r.notes,r.superseded?'Reopened '+r.superseded:''].filter(Boolean).join(' | '),box)}
+ }
+ text('p','Not run · '+(plan.steps.filter(s=>!records.some(r=>r.id===s.id)).map(s=>s.title).join(', ')||'None'));
+ let old=document.title;document.title=(job.vin.slice(-6)+'_'+plan.code+'_'+job.start.slice(0,19)).replace(/[^a-z0-9_-]/gi,'_');try{window.print()}finally{document.title=old}
+}
+function renderPlan(){
+ $('genRoute').hidden=true;end();err('');$('popen').disabled=false;
+ if(page==='open'){view.innerHTML='<h2>Run a diagnostic plan</h2><p>Open a JSON file exported by Test Plan Builder V0.1. Images and results stay in this browser tab.</p>'+(btn('psample','Try turbo speed example',true));listen('psample',()=>{const p=example();p.steps[4].seconds='5';accept(p)});return}
+ let h=heading();
+ if(page==='setup'){
+ view.innerHTML=h+'<form id=pjob><div class=gridp><label>VIN<input id=pvin value="123456" required maxlength=17 placeholder="6 digits or full VIN"></label><label>Repair order<input id=pro value="DEMO-01" maxlength=80 required></label></div><p>Use test identifiers for training. Save the report before closing the tab.</p><button class=on>Review procedure →</button></form>';
+ $('pjob').onsubmit=e=>{e.preventDefault();const vin=$('pvin').value.trim().toUpperCase(),ro=$('pro').value.trim();if(!/^(?:[0-9]{6}|[A-HJ-NPR-Z0-9]{17})$/.test(vin)||!ro)return err('Enter six digits or a valid 17-character VIN and a repair order.');job={vin,ro,start:iso()};page='overview';renderPlan()};return
+ }
+ h+='<p>VIN '+safe(job.vin)+'　 /　 RO '+safe(job.ro)+'</p>';
+ if(page==='overview'){
+ const has=t=>plan.steps.some(s=>s.type===t);
+ view.innerHTML=h+'<h3>Procedure overview</h3>'+card('Suggested equipment · '+[has(2)&&'Measurement instrument',has(3)&&'Harness leads',has(4)&&'Signal leads and scope',has(5)&&'Timer'].filter(Boolean).join(', '))+'<p class=hint>'+(demo?'Simulation only. No hardware commands.':'All equipment and signals are simulated in this browser.')+'</p>'+plan.steps.map((s,i)=>'<p>'+(i+1)+' · '+safe(s.title)+'　 /　 '+types[s.type]+'</p>').join('')+row(btn('pchange','← Vehicle')+btn('pgo','Begin procedure →',true));
+ listen('pchange',()=>{page='setup';renderPlan();$('pvin').value=job.vin;$('pro').value=job.ro});listen('pgo',()=>{job.start=iso();pos=0;page='step';renderPlan()});return
+ }
+ const prev=(editIndex??records.length)-1;
+ let controls=row((prev>=0?btn('pback','← Back'):'')+(editIndex!==null?btn('pundo','Cancel edit'):btn('preport','Save PDF…')+btn('plog','Save results JSON')));
+ if(editIndex!==null)h+=card('<b>Editing step '+(pos+1)+'</b><p>Previous entry · '+safe(records[editIndex].value)+'</p><p class=hint>Submitting moves this entry and '+(records.length-editIndex-1)+' later entries to history. Repeat affected steps. Cancel edit keeps the original results.</p>');
+
+ if(page==='done'){view.innerHTML=h+controls+summary()+btn('prestart','New session');listen('prestart',()=>accept(plan))}
+ else{
+ const s=active(),t=s.type;
+ h+='<div class=meter><div style="width:'+100*(pos+1)/plan.steps.length+'%"></div></div><small>STEP '+(pos+1)+' OF '+plan.steps.length+'　 /　 '+types[t].toUpperCase()+'</small><h2>'+safe(s.title)+'</h2><p class=copy>'+safe(s.text)+'</p>'+(path(s)?card(safe(path(s))):'');
+ h+=s.pics.map((p,i)=>'<img class=shot id="diagram'+i+'" src="'+safe(p.src)+'" alt="Diagram '+(i+1)+'"><p>'+safe(p.caption)+' · Click to enlarge</p>').join('');
+ h+='<label>Step notes (optional)<input id=pnotes maxlength=1000></label><br>';
+ if(t===2)h+='<form id=preading><label>'+safe(s.unit)+' · Accepted range '+safe(s.min)+' to '+safe(s.max)+'<input id=pnum required type=number step=any value="'+safe(reading)+'"></label><br><button class=on>Record measurement →</button></form>';
+ else if(t===1||t===6||t===3&&demo)h+=row(btn('py',t===3?'Simulate pass':'Yes',true)+btn('pn',t===3?'Simulate fault':'No'));
+ else if(t===3)h+=card('<p>Run the signal check and harness test. Stop and return to Test Plan.</p>'+row(btn('ptool','Open Harness Integrity',true)+btn('puse','Use recorded result')));
+ else if(t===4&&!demo)h+=card('<p>'+safe(signal(s))+' · Start output in Signal Generator. Stop manually or let the timer finish.</p><p id=signalHint></p>'+row(btn('ptool','Review signal settings')+btn('signalNext','Next →',true)));
+ else if(t===4||t===5)h+=card((t===4?safe(signal(s))+' · ':'')+safe(s.seconds)+' s '+(demo?'simulation':'observation')+'<p id=clockp></p>'+row(btn('pclock','Start timer',true)+btn('pcancel','Cancel timer')+(demo?btn('pskip',t===4?'Next →':'Simulate completion',true):'')));
+ else h+=btn('py','Continue →',true);
+ view.innerHTML=h+'<hr>'+controls+'<details><summary>Review entries · '+records.length+'</summary>'+log(records,true)+'</details>';
+ s.pics.forEach((p,i)=>listen('diagram'+i,()=>{$('pzimg').src=p.src;$('pz').showModal();resize(100);$('pzbox').scrollTo(0,0)}));
+ if(t===2&&editIndex!==null)$('preading').querySelector('button').textContent='Save correction →';
+ if(t===2)$('preading').onsubmit=e=>{e.preventDefault();const n=$('pnum').valueAsNumber;took(n>=+s.min&&n<=+s.max,n+' '+s.unit)};
+ for(const yes of [true,false])listen(yes?'py':'pn',()=>took(yes,t===0?'Acknowledged':t===3?yes?'Simulated match':'Simulated fault':yes?'Yes':'No',t===6||t===1?yes?'Yes':'No':undefined));
+ let finish=()=>took(true,(demo?'Simulated · ':'')+(t===4?signal(s):s.seconds+' s elapsed'));
+ listen('pclock',()=>{view.querySelectorAll('button').forEach(b=>b.disabled=b.id!=='pcancel');$('popen').disabled=true;beginTimer(+s.seconds,finish)});
+ listen('pskip',finish);if($('pcancel'))$('pcancel').disabled=true;listen('pcancel',()=>{end();view.querySelectorAll('button').forEach(b=>b.disabled=false);$('popen').disabled=false;$('clockp').textContent='Cancelled'});
+ listen('signalNext',()=>advanceSignal(s));listen('ptool',()=>tool(s));listen('puse',()=>use(s))
+ }
+ syncSignal();records.forEach((r,i)=>listen('redo'+i,()=>back(i)));listen('pback',()=>back(prev));listen('pundo',cancelEdit);
+ listen('preport',()=>{if(idle())reportPlan();else err('Stop output first.')});
+ listen('plog',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'PulseBenchResults/1',simulation:true,job,code:plan.code,revision:plan.revision,result:verdictP(),records,archive},null,2)],{type:'application/json'}));a.download=(job.vin.slice(-6)+'_'+plan.code+'_results.json').replace(/[^a-z0-9_.-]/gi,'_');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)})
+}
+function resize(n){zoom=Math.max(25,Math.min(800,n));$('pzimg').style.width=zoom+'%'}
+listen('pclose',()=>$('pz').close());listen('pfit',()=>resize(100));listen('pplus',()=>resize(zoom+50));listen('pminus',()=>resize(zoom-50));
+function signal(s){return s.hz+' Hz · '+s.duty+'% duty · '+s.seconds+' s'}
+function tool(s){
+ if(!idle()||demo)return err('Confirm the board is online and idle.');
+ handoff={session:data.session,step:s.id,kind:s.type};
+ if(s.type===3){
+ planWire=true;let a=[job.vin,job.ro,s.title,s.from,s.pinA,s.to,s.pinB,plan.code+' / '+plan.revision];
+ draft.forEach((v,i)=>v.value=a[i]);approved=false;tab('wire');stageTo(1);validJob(false)
+ }else{
+ f.value=s.hz;d.value=s.duty;tab('gen');draw();syncSignal();
+ $('msg').textContent='Plan target · '+signal(s)+' · Browser-timed stop. Keep this tab visible.'
+ }
+}
+function use(s){
+ if(!idle()||!handoff||handoff.step!==s.id)return err('Open the tool from this step and complete a fresh test.');
+ if(s.type===3){
+ let x=stored?.x,v=info().fields;
+ if(!x||x.session===handoff.session||x.session!==data.session||x.sent!==data.sent||x.mode!==2||data.mode!==2||!x.sent||x.overflow||![job.vin,job.ro,s.title,s.from,s.pinA,s.to,s.pinB].every((a,i)=>a.trim()===v[i]?.trim()))return err('A fresh, completed recording with matching job and endpoints is required. Check the harness report.');
+ took(x.sent===x.good,verdict(x)+' · '+x.ms+' ms · '+x.good+'/'+x.sent+' matched · '+x.missing+' missing · '+x.bad+' corrupt · '+x.duplicate+' duplicate · '+x.order+' out of order · '+stored.list.length+' events')
+ }
+}
+let timeoutId;
+function syncSignal(){
+ const here=!demo&&page==='step'&&active()?.type===4;
+ const h=here&&handoff?.step===active().id?handoff:null;
+ $('genRoute').hidden=!h;
+ if(!here)return;
+ const ready=idle()&&!startPending&&!h?.started&&now()-stamp<2200;
+ const hint=!ready?'Waiting for confirmation that PA8 is stopped.':h?.done?'Timed output finished. Next continues the plan.':h?.interrupted?'Output interrupted. Next keeps this step marked interrupted.':'No confirmed run. Next marks this step as skipped.';
+ for(const id of ['signalNext','genNext'])if($(id))$(id).disabled=!ready;
+ for(const id of ['signalHint','genHint'])if($(id))$(id).textContent=hint
+}
+function advanceSignal(s){
+ if(demo||page!=='step'||s!==active()||s.type!==4)return;
+ syncSignal();
+ if($('signalNext').disabled)return err('Wait for PA8 to stop.');
+ const h=handoff?.step===s.id?handoff:null;
+ const kind=h?.done?'Timer completed':h?.interrupted?'Interrupted':'Skipped';
+ const note=h?.done||(signal(s)+' requested · '+(h?.interrupted?'Output duration unconfirmed':'No confirmed output'));
+ clearTimeout(timeoutId);$('msg').textContent='';
+ if(activeTab==='gen')tab('plan');
+ took(!!h?.done,note,kind)
+}
+listen('genNext',()=>{if(handoff?.kind===4)advanceSignal(active())});
+
+planGuard=()=>{if(!handoff||handoff.kind!==4||handoff.done)return true;if(+f.value===+active().hz&&+d.value===+active().duty)return true;el('msg').textContent='Settings differ from plan. Return to Test Plan to review.';return false};onPlanStatus=(op)=>{try{
+ if(!handoff||handoff.kind!==4)return;
+ let h=handoff,s=active();if(h.done&&op!=='S')return;
+ if(!data){clearTimeout(timeoutId);h.interrupted=true;h.started=false;return}
+ if(op==='S'){
+ clearTimeout(timeoutId);h.done=null;h.interrupted=true;h.finishing=false;h.started=false;
+ if(data.pwm&&armed&&data.id===token&&+f.value===+s.hz&&+d.value===+s.duty&&activeTab==='gen'){
+ h.started=true;h.gen=data.gen;h.actual=data.hz.toFixed(2)+' Hz · '+data.pct.toFixed(2)+'% (registers)';
+ timeoutId=setTimeout(()=>{
+ if(h===handoff&&h.started&&data?.pwm&&armed&&data.gen===h.gen&&!stopping){h.finishing=true;stop(false)}
+ },Math.max(0,+s.seconds*1000-data.elapsed))
+ }else if(data.pwm&&armed){stop(false);$('msg').textContent='Settings differ from the active plan. Output stopped.'}
+ }
+ if(h.started&&!data.pwm){
+ clearTimeout(timeoutId);h.started=false;
+ if(h.finishing&&op==='X'&&!data.expired&&data.gen===((h.gen+1)>>>0)){
+ h.done=signal(s)+' requested · '+h.actual+' · Browser timer completed';
+ $('msg').textContent='Output stopped. Choose Next to continue.'
+ }else {h.interrupted=true;$('msg').textContent='Output interrupted. Choose Next or repeat the signal step.'}
+ }
+}finally{syncSignal()}};
+window.addEventListener('beforeunload',e=>{if(records.length||archive.length){e.preventDefault();e.returnValue=''}});
+if(demo){document.body.classList.add('planDemo');tab('plan')}
+renderPlan()
+})();
+
+let guided=false,held=false,scrollTrace=true,burstEnd=0,lastSource='';
+el('motion').onclick=()=>{scrollTrace=!scrollTrace;refreshScope()};
+const modes=[
+[2,'Good connection','#64e4bb','M29 15H61','The return follows the transmitted signal. Each complete frame should match.'],
+[4,'Bad connection','#ffd164','M29 15L38 8L46 22L53 9L61 15','A loose contact alternates between clean returns, damaged pulses and brief dropouts.'],
+[3,'Open circuit','#ff808b','M29 15L57 2','The wire is disconnected. D6 keeps transmitting while D5 stays low.']
+];
+function choose(v){
+ bench.wire=v;el('condition').value=String(v);bench.until=0;
+ for(let btn of el('contacts').children)btn.setAttribute('aria-pressed',+btn.value===v);
+ el('explain').textContent=modes.find(m=>m[0]===v)[4];
+}
+for(let [v,title,color,path] of modes){
+ let btn=document.createElement('button');btn.value=v;btn.style.setProperty('--t',color);
+ btn.innerHTML='<svg viewBox="0 0 90 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 15H24M66 15H84 '+path+'"/><circle cx="26" cy="15" r="3"/><circle cx="64" cy="15" r="3"/></svg>'+title;
+ btn.onclick=()=>{tickBoard(Math.floor(performance.now()));guided=false;burstEnd=0;choose(v);update();refreshScope()};
+ el('contacts').append(btn)
+}
+choose(2);
+el('freeze').onclick=()=>{held=!held;el('freeze').textContent=held?'Release trace':'Hold trace';refreshScope()};
+for(let btn of el('shots').children)btn.onclick=()=>{guided=false;if(bench.pwm)burstEnd=performance.now()+Number(btn.dataset.ms);else demoFault(+btn.dataset.ms);refreshScope()};
+el('walk').onclick=()=>{guided=true;choose(2);el('quickGo').click()};
+function contactFault(v,i){
+ if(v===3)return 1;
+ if(v!==4)return 0;
+ let r=i%1600;return r<420?2:r<820?1:r<1050?2:0
+}
+function word(seq){
+ let p=0xa00000|seq,c=0;
+ for(let i=23;i>=0;i--)c=((c<<1)&255)^((((c>>7)^(p>>i))&1)?7:0);
+ return (p<<8)|c
+}
+function chart(seq,k,hz,pct,idle){
+ const canvas=el('scopePlot'),w=canvas.clientWidth,h=canvas.clientHeight,r=window.devicePixelRatio||1;
+ canvas.width=w*r;canvas.height=h*r;
+ const ctx=canvas.getContext('2d');ctx.scale(r,r);
+ const x=44,y=13,W=w-x-12,H=h-y*2,dy=H/10;
+ ctx.lineWidth=1;
+ for(let i=0;i<=10;i++){
+ ctx.beginPath();ctx.strokeStyle=i===5?'#375262':'#1a3141';
+ ctx.moveTo(x+i*W/10,y);ctx.lineTo(x+i*W/10,h-y);
+ ctx.moveTo(x,y+i*dy);ctx.lineTo(w-12,y+i*dy);ctx.stroke()
+ }
+ const bits=word(seq);
+ const span=hz?4e6/hz:1000,unit=10**Math.floor(Math.log10(span));
+ const time=hz?[1,2,5,10].map(v=>v*unit).find(v=>v>=span*.999999):1000;
+ const cycles=hz*time/1e6;
+ const phase=scrollTrace?((performance.now()-bench.start)/1250)%1:0;
+ for(let ch=0;ch<2;ch++){
+ const col=ch?'#58d7ff':'#ffd164',base=y+(4.2+ch*5)*dy;
+ ctx.font='11px Consolas,monospace';ctx.fillStyle=col;
+ ctx.fillText('3.3 V',4,base-3.3*dy+4);ctx.fillText('0 V',16,base+4);
+ ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=1.9;ctx.lineJoin='round';
+ let last=0;ctx.moveTo(x,base);
+ if(hz){
+   const px=W/cycles;
+   if(idle||ch&&k===1)ctx.lineTo(x+W,base);
+   else{
+     for(let j=0;j<cycles+phase;j++){
+       const a=x+(j-phase)*px,b=a+px*pct/100;
+       if(b<=x||ch&&k===2&&j%3===1)continue;
+       if(a>=x+W)break;
+       if(a<x)ctx.moveTo(x,base-3.3*dy);
+       else{ctx.lineTo(a,base);ctx.lineTo(a,base-3.3*dy)}
+       ctx.lineTo(Math.min(x+W,b),base-3.3*dy);
+       if(b>=x+W){last=1;break;}
+       ctx.lineTo(b,base);
+     }
+     if(!last)ctx.lineTo(x+W,base)
+   }
+ }else{
+   for(let j=0;j<32;j++){
+     let on=(bits>>>(31-j))&1;
+     if(idle||ch&&k===1||ch&&k===2&&j>=2&&j<=4)on=0;
+     if(ch&&k>2)on=(word(Math.max(1,seq+(k===3?-1:2)))>>>(31-j))&1;
+     const level=base-on*3.3*dy;
+     if(last!==on)ctx.lineTo(x+W*j/32+.55,level);
+     ctx.lineTo(x+W*(j+1)/32,level);last=on
+   }
+ }
+ ctx.shadowColor=col;ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0
+ }
+ el('scale').textContent='1 V/div  ·  '+(time>=10000?+(time/10000).toFixed(3)+' ms':+(time/10).toFixed(3)+' µs')+'/div';
+ el('frameNum').textContent=idle?'Output low':hz?+hz.toFixed(2)+' Hz · '+ +pct.toFixed(1)+'%':'Frame '+seq.toLocaleString()+' · 32 kbit/s'
+}
+function refreshScope(){
+ const b=bench,live=b.mode===1&&!review,probe=b.phase===1&&!review,pwm=b.pwm&&!review;
+ 
+ for(let btn of el('contacts').children)btn.disabled=review;
+ el('explain').hidden=review||activeTab==='gen';el('contacts').hidden=el('shots').hidden=review;el('shots').style.marginTop='12px';
+ if(review)el('contact').textContent='Replay';
+ for(let btn of el('shots').children)btn.disabled=!(live||pwm);
+ const preview=!review&&!pwm&&!probe&&!live&&b.mode!==4&&(activeTab==='wire'&&stage===1);
+ let seq=live?b.n:review?Math.floor(at):probe?Math.min(500,b.probes):1;
+ let k=review?(stored.rows.find(([,a,n])=>seq>=a&&seq<a+n)?.[3]||0):live&&b.until>b.n&&b.edge===b.n?2:live&&seq?raw[seq-1]%5:contactFault(b.wire,probe?seq+799:Math.floor(performance.now()));
+ const idle=!review&&!live&&!probe&&!pwm&&!preview;
+ const genView=!review&&(pwm||activeTab==='gen');
+ const src=review?'review':pwm?'pwm':genView?'off':activeTab;
+ if(src!==lastSource){held=false;el('freeze').textContent='Hold trace';lastSource=src}
+ el('pwmTools').hidden=!genView;
+ el('motion').disabled=held;
+ el('motion').textContent=scrollTrace?'Switch to triggered':'Switch to scrolling';
+ el('motionInfo').textContent=idle?'Output off · 0 V':scrollTrace?'Scrolling · slowed for display':'Triggered · rising edge';
+ if(pwm&&performance.now()<burstEnd)k=1;
+ const name=idle?'Idle':k===1?'No return':k===2?'Distorted':k?'Sequence error':'Clean return';
+ el('contact').textContent=review?'Replay':(live&&b.n<b.until||pwm&&performance.now()<burstEnd)?'Temporary break':guided?'Guided demo':'Manual';
+ el('lesson').textContent=b.mode===4&&!review?'Paused. Monitoring is suspended.':review?'Replay uses the recorded frame status. Select an event or drag the timeline to compare traces.':guided?(b.n<3000?'1 / 4   Both traces match. Watch the return as the contact loosens.':b.n<6500?'2 / 4   Loose contact. Missing and corrupt frames accumulate.':b.n<7000?'Contact restored briefly.':b.n<10000?'3 / 4   Open circuit. Only the transmit signal remains.':'4 / 4   Connection restored. Earlier faults stay in the report.'):live?'Change the connection or inject a brief break. Press Stop to review the fault timeline.':b.mode===4?'Paused. You can move the wire without logging a fault.':pwm?'Yellow is the generator output. Change the connection to see how the blue trace responds. Stop output to edit the settings.':activeTab==='gen'?'Start output to see the selected frequency and duty cycle.':activeTab==='plan'?'Run a test plan to see its output on the scope.':stage===2?'Choose a connection, then click Check signal.':stage===4?'Start recording when ready.':b.mode&&stage===3?'Select Replay test and Next fault to inspect the first affected frame.':'Choose a connection, then start a live demo or try the guided sequence.';
+ if(held){el('acq').textContent='HELD';return}
+ el('acq').textContent=(review?'REPLAY':preview?'PREVIEW':idle?'STOP':probe?'CHECK':'LIVE')+' · '+name;
+ el('acq').style.color=!idle&&k?'#ff998b':'#8fe6d1';
+ chart(Math.max(1,seq),k,pwm?b.clock/b.period:genView&&f.checkValidity()?+f.value:0,pwm?b.high/b.period*100:+d.value||50,idle)
+}
+setInterval(()=>{if(!bench.pwm)refreshScope()},65);
+ function animatePWM(){if(bench.pwm)refreshScope();requestAnimationFrame(animatePWM)}
+ animatePWM();refreshScope();
+
+draw();update();setInterval(update,100);el('bootMsg').hidden=true;
+sampleJob();tab('wire');
+el('quickGo').onclick=()=>{if(armed||data?.on||dirty&&!confirm('Replace the unsaved simulation?')){guided=false;return}sampleJob();submitted=draft.map(a=>a.value);el('pretext').textContent='Quick demo · signal check skipped';startPending='T';armed=true;update()};
+el('manualDemo').onclick=()=>{manualMode=true;demoUI()};
+el('restoreWire').onclick=()=>{tickBoard(Math.floor(performance.now()));bench.wire=bench.wire===2?3:2;update()};
+el('returnPlan').onclick=()=>tab('plan');
+
+</script></html>
